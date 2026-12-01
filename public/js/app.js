@@ -1329,6 +1329,7 @@ function renderQueueBoard(qState) {
             icon('schedule'),
             el('span', {
               id: 'proc-standby-status',
+              className: 'qcard-status-text',
               text: isRunning ? 'Menyiapkan giliran berikutnya...' : 'Klik Mulai Jalankan untuk memproses.',
             }),
           ]),
@@ -1395,12 +1396,12 @@ function renderQueueBoard(qState) {
     }
   }
 
-  // In-Place Patching of dynamic step labels, telemetry steps & batch progress (zero DOM node replacement on live ticks!)
+  // In-Place Patching of dynamic step labels & progress bars (zero DOM node replacement on live ticks!)
   for (const card of qState.cards) {
     const cardNode = document.querySelector(`.queue-card[data-card-id="${card.id}"]`);
     if (!cardNode) continue;
     const statusTextNode = cardNode.querySelector('.qcard-status-text');
-    if (statusTextNode) setTextIfChanged(statusTextNode, card.stepLabel);
+    if (statusTextNode) setTextIfChanged(statusTextNode, stripAnsi(card.stepLabel));
     const fillNode = cardNode.querySelector('.progress-fill');
     if (fillNode) {
       const targetWidth = `${card.percent || 15}%`;
@@ -1412,12 +1413,14 @@ function renderQueueBoard(qState) {
   const standbyStatusEl = document.getElementById('proc-standby-status');
   if (standbyStatusEl) {
     const standbyMsg = qState.waitBanner
-      ? `${qState.waitBanner.label} (${qState.waitBanner.remainingSec} dtk)...`
+      ? qState.waitBanner.type === 'cooling_break'
+        ? `Istirahat berkala aman • Lanjut dalam ${qState.waitBanner.remainingSec} detik`
+        : `Menunggu jeda aman • Mulai dalam ${qState.waitBanner.remainingSec} detik`
       : isPaused
-        ? 'Klik tombol Lanjutkan untuk meneruskan antrean.'
+        ? 'Antrean dijeda • Klik Lanjutkan untuk meneruskan'
         : isRunning
           ? 'Menyiapkan halaman target berikutnya...'
-          : 'Siap dijalankan kapan saja.';
+          : 'Siap dijalankan kapan saja';
     setTextIfChanged(standbyStatusEl, standbyMsg);
   }
 }
@@ -1601,7 +1604,7 @@ function buildKanbanCard(card) {
                 ? 'error'
                 : 'schedule'
         ),
-        el('span', { className: 'qcard-status-text', text: card.stepLabel }),
+        el('span', { className: 'qcard-status-text', text: stripAnsi(card.stepLabel) }),
       ]),
       actions.length > 0 ? el('div', { className: 'qcard-actions' }, actions) : null,
     ]
