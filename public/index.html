@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FB Poster Studio V4 — Material Pastel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,500,0..1,0" rel="stylesheet">
+  <link rel="stylesheet" href="/css/theme.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Navigation Rail / Sidebar (Material Design 3) -->
+    <aside class="nav-sidebar">
+      <div class="brand-box">
+        <div class="brand-logo" aria-hidden="true">
+          <span class="material-symbols-rounded">rocket_launch</span>
+        </div>
+        <div>
+          <div class="brand-title">FB Poster Studio</div>
+          <div class="brand-sub">V4 • Marketplace &amp; Grup</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Menu Utama">
+        <button type="button" class="nav-item active" data-view="wizard">
+          <span class="material-symbols-rounded" aria-hidden="true">view_kanban</span>
+          <span>Mulai Posting</span>
+          <span class="nav-badge hidden" id="nav-running-badge">Aktif</span>
+        </button>
+        <button type="button" class="nav-item" data-view="catalog">
+          <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
+          <span>Katalog Produk</span>
+          <span class="nav-count" id="nav-product-count">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="groups">
+          <span class="material-symbols-rounded" aria-hidden="true">groups</span>
+          <span>Manajemen Grup</span>
+          <span class="nav-count" id="nav-group-count">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="accounts">
+          <span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span>
+          <span>Akun Facebook</span>
+        </button>
+        <button type="button" class="nav-item" data-view="settings">
+          <span class="material-symbols-rounded" aria-hidden="true">history_edu</span>
+          <span>Riwayat &amp; Setelan</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="safety-pill">
+          <span class="material-symbols-rounded" aria-hidden="true">verified_user</span>
+          <div>
+            <strong id="sidebar-mode-label">Mode Auto-Fill</strong>
+            <small id="sidebar-delay-label">Jeda aman 55–110 dtk</small>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-workspace">
+
+      <!-- ============================================================ -->
+      <!-- VIEW 1: WIZARD TAHAPAN + PAPAN EKSEKUSI 3 KOLOM (KANBAN)      -->
+      <!-- ============================================================ -->
+      <section class="view-section active" id="view-wizard">
+        <header class="page-header">
+          <div>
+            <h1>Alur Pemrosesan Bertahap</h1>
+            <p class="subtitle">Siapkan akun, produk, dan target per tahap — lalu pantau perpindahan kartu secara <em>real-time</em>.</p>
+          </div>
+        </header>
+
+        <!-- Stepper Indicator Bar -->
+        <div class="stepper-bar" role="region" aria-label="Tahapan Pemrosesan">
+          <button type="button" class="step-pill active" data-step="1">
+            <span class="step-num">1</span>
+            <span class="step-label">Pilih Akun</span>
+          </button>
+          <div class="step-connector" aria-hidden="true"></div>
+          <button type="button" class="step-pill" data-step="2">
+            <span class="step-num">2</span>
+            <span class="step-label">Pilih Produk</span>
+          </button>
+          <div class="step-connector" aria-hidden="true"></div>
+          <button type="button" class="step-pill" data-step="3">
+            <span class="step-num">3</span>
+            <span class="step-label">Target &amp; Mode</span>
+          </button>
+          <div class="step-connector" aria-hidden="true"></div>
+          <button type="button" class="step-pill" data-step="4">
+            <span class="step-num">4</span>
+            <span class="step-label">Papan Eksekusi</span>
+          </button>
+        </div>
+
+        <!-- STEP 1 CARD: PILIH AKUN -->
+        <div class="wizard-stage active" id="wizard-step-1">
+          <div class="m3-card stage-card">
+            <div class="stage-card-head">
+              <div>
+                <span class="eyebrow">Tahap 1 dari 4</span>
+                <h2>Pilih Profil Akun Facebook</h2>
+                <p>Pilih profil Chrome yang akan digunakan. Pastikan status sesi sudah terhubung sebelum lanjut.</p>
+              </div>
+              <button type="button" class="btn btn-tonal" id="btn-goto-accounts">
+                <span class="material-symbols-rounded" aria-hidden="true">person_add</span>
+                Kelola Profil
+              </button>
+            </div>
+
+            <div class="selection-grid" id="wizard-account-grid"></div>
+
+            <div class="stage-actions">
+              <span></span>
+              <button type="button" class="btn btn-primary" id="btn-step1-next">
+                Lanjut Pilih Produk
+                <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 2 CARD: PILIH PRODUK & PREVIEW SPINTAX -->
+        <div class="wizard-stage" id="wizard-step-2">
+          <div class="m3-card stage-card">
+            <div class="stage-card-head">
+              <div>
+                <span class="eyebrow">Tahap 2 dari 4</span>
+                <h2>Pilih Produk dari Katalog</h2>
+                <p>Pilih produk yang akan dipasarkan dan cek contoh variasi teks Spintax-nya.</p>
+              </div>
+              <button type="button" class="btn btn-tonal" id="btn-quick-new-product">
+                <span class="material-symbols-rounded" aria-hidden="true">add_box</span>
+                Tambah Produk Baru
+              </button>
+            </div>
+
+            <div class="selection-grid" id="wizard-product-grid"></div>
+
+            <div class="spintax-preview-panel hidden" id="wizard-spintax-box">
+              <div class="preview-header">
+                <div>
+                  <strong>Contoh Variasi Teks (Spintax)</strong>
+                  <span class="chip chip-lavender" id="wizard-combo-badge">1 variasi</span>
+                </div>
+                <button type="button" class="btn btn-text" id="btn-reroll-wizard-preview">
+                  <span class="material-symbols-rounded" aria-hidden="true">casino</span>
+                  Acak Contoh Lain
+                </button>
+              </div>
+              <div class="preview-title" id="wizard-preview-title"></div>
+              <pre class="preview-body" id="wizard-preview-desc"></pre>
+            </div>
+
+            <div class="stage-actions">
+              <button type="button" class="btn btn-outlined" data-goto-step="1">
+                <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+                Kembali
+              </button>
+              <button type="button" class="btn btn-primary" id="btn-step2-next">
+                Lanjut Pilih Target
+                <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 3 CARD: PILIH TARGET & MODE KEAMANAN -->
+        <div class="wizard-stage" id="wizard-step-3">
+          <div class="m3-card stage-card">
+            <div class="stage-card-head">
+              <div>
+                <span class="eyebrow">Tahap 3 dari 4</span>
+                <h2>Atur Target &amp; Mode Eksekusi</h2>
+                <p>Tentukan apakah ingin memposting ke Marketplace, Grup, atau keduanya sekaligus.</p>
+              </div>
+            </div>
+
+            <div class="form-stack">
+              <!-- Target Scope -->
+              <div class="field-block">
+                <span class="field-label">Cakupan Target Posting</span>
+                <div class="segmented-group" id="scope-selector">
+                  <button type="button" class="seg-btn active" data-scope="both">
+                    <span class="material-symbols-rounded" aria-hidden="true">hub</span>
+                    Marketplace + Grup
+                  </button>
+                  <button type="button" class="seg-btn" data-scope="marketplace">
+                    <span class="material-symbols-rounded" aria-hidden="true">storefront</span>
+                    Hanya Marketplace
+                  </button>
+                  <button type="button" class="seg-btn" data-scope="groups">
+                    <span class="material-symbols-rounded" aria-hidden="true">forum</span>
+                    Hanya Grup FB
+                  </button>
+                </div>
+              </div>
+
+              <!-- Execution Control Mode -->
+              <div class="field-block">
+                <span class="field-label">Mode Kendali Browser</span>
+                <div class="mode-cards-row">
+                  <label class="radio-card selected" id="card-mode-autofill">
+                    <input type="radio" name="execMode" value="autofill" checked>
+                    <span class="material-symbols-rounded icon-mint" aria-hidden="true">touch_app</span>
+                    <div>
+                      <strong>Auto-Fill Aman (Rekomendasi)</strong>
+                      <p>Bot mengisi seluruh kolom, kategori, kondisi &amp; foto — berhenti di tombol <em>Terbitkan</em> agar Anda cek sekilas.</p>
+                    </div>
+                  </label>
+                  <label class="radio-card" id="card-mode-autopost">
+                    <input type="radio" name="execMode" value="autopost">
+                    <span class="material-symbols-rounded icon-periwinkle" aria-hidden="true">bolt</span>
+                    <div>
+                      <strong>Full Auto-Post (Otomatis Penuh)</strong>
+                      <p>Bot mengisi form hingga menekan tombol <em>Terbitkan/Posting</em> otomatis dengan jeda acak manusiawi.</p>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Crosspost & Cooldown Options -->
+              <div class="toggles-row">
+                <label class="check-pill" id="wrap-crosspost-toggle">
+                  <input type="checkbox" id="chk-enable-crosspost" checked>
+                  <span>Auto-centang grup relevan di langkah Cross-Post Marketplace</span>
+                </label>
+                <label class="check-pill">
+                  <input type="checkbox" id="chk-respect-cooldown" checked>
+                  <span>Aktifkan pengaman Cooldown (cegah sundul produk sama terlalu cepat)</span>
+                </label>
+              </div>
+
+              <!-- Group Picker Section (Hidden when scope === 'marketplace') -->
+              <div class="group-target-picker" id="wizard-group-picker">
+                <div class="picker-toolbar">
+                  <div>
+                    <span class="field-label">Pilih Grup Target (<span id="wizard-selected-group-count">0</span> dipilih)</span>
+                  </div>
+                  <div class="picker-controls">
+                    <select id="wizard-preset-select" class="m3-select" aria-label="Pilih Preset Grup">
+                      <option value="">-- Pilih dari Preset Kategori --</option>
+                    </select>
+                    <input type="search" id="wizard-group-search" class="m3-input input-sm" placeholder="Filter nama grup...">
+                    <button type="button" class="btn btn-text btn-sm" id="btn-wizard-select-joined">Pilih Semua Joined</button>
+                    <button type="button" class="btn btn-text btn-sm" id="btn-wizard-clear-groups">Reset</button>
+                  </div>
+                </div>
+                <div class="group-check-list" id="wizard-group-list"></div>
+              </div>
+            </div>
+
+            <div class="stage-actions">
+              <button type="button" class="btn btn-outlined" data-goto-step="2">
+                <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+                Kembali
+              </button>
+              <button type="button" class="btn btn-primary btn-lg" id="btn-prepare-board">
+                <span class="material-symbols-rounded" aria-hidden="true">style</span>
+                Susun Kartu ke Papan Eksekusi
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 4: PAPAN TAHAPAN 3 KOLOM (KANBAN CARD-BY-CARD) -->
+        <div class="wizard-stage" id="wizard-step-4">
+          <!-- Control Header -->
+          <div class="m3-card board-toolbar">
+            <div class="board-meta">
+              <div class="board-title-row">
+                <h2 id="board-product-title">Belum Ada Antrean</h2>
+                <span class="chip chip-lavender" id="board-mode-chip">Auto-Fill</span>
+                <span class="chip" id="board-status-chip">Siap</span>
+              </div>
+              <p class="board-sub" id="board-account-sub">Pilih produk dan target di Tahap 1–3 untuk menyusun kartu.</p>
+            </div>
+
+            <div class="board-stats">
+              <div class="stat-pill stat-neutral">
+                <span class="stat-val" id="stat-queued">0</span>
+                <span class="stat-lbl">Antrean</span>
+              </div>
+              <div class="stat-pill stat-active">
+                <span class="stat-val" id="stat-processing">0</span>
+                <span class="stat-lbl">Diproses</span>
+              </div>
+              <div class="stat-pill stat-mint">
+                <span class="stat-val" id="stat-done">0</span>
+                <span class="stat-lbl">Berhasil</span>
+              </div>
+              <div class="stat-pill stat-peach">
+                <span class="stat-val" id="stat-skipped">0</span>
+                <span class="stat-lbl">Skip</span>
+              </div>
+              <div class="stat-pill stat-rose">
+                <span class="stat-val" id="stat-failed">0</span>
+                <span class="stat-lbl">Gagal</span>
+              </div>
+            </div>
+
+            <div class="board-buttons">
+              <button type="button" class="btn btn-primary" id="btn-queue-start">
+                <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                Mulai Jalankan
+              </button>
+              <button type="button" class="btn btn-tonal hidden" id="btn-queue-pause">
+                <span class="material-symbols-rounded" aria-hidden="true">pause</span>
+                Jeda
+              </button>
+              <button type="button" class="btn btn-primary hidden" id="btn-queue-resume">
+                <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                Lanjutkan
+              </button>
+              <button type="button" class="btn btn-rose hidden" id="btn-queue-stop">
+                <span class="material-symbols-rounded" aria-hidden="true">stop</span>
+                Hentikan
+              </button>
+              <button type="button" class="btn btn-outlined" data-goto-step="3" id="btn-queue-reconfigure">
+                <span class="material-symbols-rounded" aria-hidden="true">tune</span>
+                Ubah Target
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Wait / Cooling Break Banner -->
+          <div class="wait-banner hidden" id="board-wait-banner">
+            <div class="wait-info">
+              <span class="material-symbols-rounded" aria-hidden="true">hourglass_top</span>
+              <div>
+                <strong id="wait-banner-title">Menunggu jeda aman...</strong>
+                <span id="wait-banner-timer">00:00</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-tonal btn-sm" id="btn-skip-wait">
+              Lanjut Sekarang
+              <span class="material-symbols-rounded" aria-hidden="true">skip_next</span>
+            </button>
+          </div>
+
+          <!-- 3-COLUMN KANBAN STAGE BOARD -->
+          <div class="kanban-board">
+            <!-- Column 1: Antrean -->
+            <div class="kanban-column col-queued">
+              <div class="kanban-col-header">
+                <div class="col-title">
+                  <span class="col-dot dot-queued"></span>
+                  <h3>1. Antrean</h3>
+                </div>
+                <span class="col-counter" id="col-count-queued">0</span>
+              </div>
+              <div class="kanban-cards" id="col-body-queued"></div>
+            </div>
+
+            <!-- Column 2: Sedang Diproses -->
+            <div class="kanban-column col-processing">
+              <div class="kanban-col-header">
+                <div class="col-title">
+                  <span class="col-dot dot-processing"></span>
+                  <h3>2. Sedang Diproses</h3>
+                </div>
+                <span class="col-counter" id="col-count-processing">0</span>
+              </div>
+              <div class="kanban-cards" id="col-body-processing"></div>
+            </div>
+
+            <!-- Column 3: Selesai / Hasil -->
+            <div class="kanban-column col-finished">
+              <div class="kanban-col-header">
+                <div class="col-title">
+                  <span class="col-dot dot-finished"></span>
+                  <h3>3. Selesai / Hasil</h3>
+                </div>
+                <span class="col-counter" id="col-count-finished">0</span>
+              </div>
+              <div class="kanban-cards" id="col-body-finished"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 2: KATALOG PRODUK                                       -->
+      <!-- ============================================================ -->
+      <section class="view-section" id="view-catalog">
+        <header class="page-header">
+          <div>
+            <h1>Katalog Produk</h1>
+            <p class="subtitle">Simpan produk beserta foto, kategori, kondisi, lokasi, dan template Spintax untuk dipakai kapan saja.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-open-product-modal">
+            <span class="material-symbols-rounded" aria-hidden="true">add</span>
+            Tambah Produk
+          </button>
+        </header>
+
+        <div class="catalog-grid" id="catalog-grid"></div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 3: MANAJEMEN GRUP (2-TAB SCRAPER + PRESET)              -->
+      <!-- ============================================================ -->
+      <section class="view-section" id="view-groups">
+        <header class="page-header">
+          <div>
+            <h1>Manajemen Grup Target</h1>
+            <p class="subtitle">Tarik grup yang sudah Anda ikuti, cari grup publik baru berdasarkan kata kunci, atau kelola preset kategori.</p>
+          </div>
+          <div class="header-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-tonal" id="btn-clean-group-names" title="Bersihkan teks notifikasi yang menempel pada nama grup">
+              <span class="material-symbols-rounded" aria-hidden="true">auto_fix_high</span>
+              Rapikan Nama
+            </button>
+            <button type="button" class="btn btn-outlined" id="btn-export-groups">
+              <span class="material-symbols-rounded" aria-hidden="true">download</span>
+              Export Link (.txt)
+            </button>
+            <button type="button" class="btn btn-rose" id="btn-clear-all-groups">
+              <span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>
+              Clear Semua Grup
+            </button>
+          </div>
+        </header>
+
+        <!-- Acquisition Tabs (Accessible WAI-ARIA Tabs per Modern Web Guidance) -->
+        <div class="m3-card scraper-card">
+          <div class="m3-tablist" role="tablist" aria-label="Metode Penambahan Grup">
+            <button type="button" role="tab" id="tab-joined" aria-selected="true">
+              <span class="material-symbols-rounded" aria-hidden="true">group_add</span>
+              <span>Tarik Grup Saya (Joined)</span>
+            </button>
+            <button type="button" role="tab" id="tab-discover" aria-selected="false">
+              <span class="material-symbols-rounded" aria-hidden="true">travel_explore</span>
+              <span>Cari Grup Baru (Belum Join)</span>
+            </button>
+            <button type="button" role="tab" id="tab-manual" aria-selected="false">
+              <span class="material-symbols-rounded" aria-hidden="true">playlist_add</span>
+              <span>Paste Link Manual</span>
+            </button>
+          </div>
+
+          <div class="tabpanels-stack">
+            <!-- Panel 1: Scrape Joined -->
+            <div role="tabpanel" id="panel-joined" aria-labelledby="tab-joined">
+              <div class="tabpanel-inner">
+                <p class="panel-desc">Menarik seluruh grup yang sudah diikuti oleh akun terpilih dengan <em>smart auto-scroll</em> sampai tuntas.</p>
+                <div class="inline-form">
+                  <select id="scrape-joined-account" class="m3-select" aria-label="Pilih Akun Scraper"></select>
+                  <input type="text" id="scrape-joined-keyword" class="m3-input" placeholder="Filter kata kunci opsional (kosongkan u/ semua grup)">
+                  <input type="text" id="scrape-joined-preset" class="m3-input" placeholder="Simpan ke nama Preset baru (opsional)">
+                  <button type="button" class="btn btn-primary" id="btn-run-scrape-joined">
+                    <span class="material-symbols-rounded" aria-hidden="true">sync</span>
+                    Tarik Grup Saya
+                  </button>
+                  <button type="button" class="btn btn-rose" data-action="clear-scraped" title="Hapus hasil scraping dari daftar">
+                    <span class="material-symbols-rounded" aria-hidden="true">mop</span>
+                    Clear Hasil Scrape
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 2: Discover Unjoined -->
+            <div role="tabpanel" id="panel-discover" aria-labelledby="tab-discover" hidden="until-found">
+              <div class="tabpanel-inner">
+                <p class="panel-desc">Mencari kandidat grup baru berdasarkan kata kunci meskipun Anda belum bergabung. Anda bisa membuka grup dari tabel di bawah untuk klik Gabung secara aman.</p>
+                <div class="inline-form">
+                  <select id="scrape-discover-account" class="m3-select" aria-label="Pilih Akun Pencarian"></select>
+                  <input type="text" id="scrape-discover-query" class="m3-input" placeholder="Kata kunci wajib (cth: Jual Beli Surabaya, Laptop Bekas)">
+                  <input type="text" id="scrape-discover-preset" class="m3-input" placeholder="Simpan ke nama Preset (opsional)">
+                  <label class="check-pill">
+                    <input type="checkbox" id="scrape-discover-public" checked>
+                    <span>Utamakan Grup Publik</span>
+                  </label>
+                  <button type="button" class="btn btn-primary" id="btn-run-discover">
+                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                    Cari Grup Baru
+                  </button>
+                  <button type="button" class="btn btn-rose" data-action="clear-scraped" title="Hapus hasil scraping dari daftar">
+                    <span class="material-symbols-rounded" aria-hidden="true">mop</span>
+                    Clear Hasil Scrape
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 3: Manual Links -->
+            <div role="tabpanel" id="panel-manual" aria-labelledby="tab-manual" hidden="until-found">
+              <div class="tabpanel-inner">
+                <p class="panel-desc">Tempel daftar URL grup Facebook (1 baris 1 grup, atau format <code>Nama Grup | https://facebook.com/groups/...</code>).</p>
+                <textarea id="manual-group-links" class="m3-textarea" rows="3" placeholder="https://www.facebook.com/groups/contohgrup1&#10;Grup Jual Beli Kota | https://www.facebook.com/groups/contohgrup2"></textarea>
+                <div class="inline-form" style="margin-top: 12px;">
+                  <input type="text" id="manual-new-preset-name" class="m3-input" placeholder="Nama Preset baru (cth: Grup Jual Beli Gresik)">
+                  <select id="manual-preset-select" class="m3-select" aria-label="Atau tambahkan ke Preset yang ada">
+                    <option value="">-- Atau pilih Preset yang ada --</option>
+                  </select>
+                  <label class="check-pill">
+                    <input type="checkbox" id="manual-joined-flag" checked>
+                    <span>Tandai sudah bergabung</span>
+                  </label>
+                </div>
+                <div class="inline-form" style="margin-top: 10px;">
+                  <button type="button" class="btn btn-primary" id="btn-save-manual-preset">
+                    <span class="material-symbols-rounded" aria-hidden="true">bookmark_added</span>
+                    Simpan &amp; Jadikan Preset
+                  </button>
+                  <button type="button" class="btn btn-tonal" id="btn-save-manual-groups">
+                    <span class="material-symbols-rounded" aria-hidden="true">save</span>
+                    Simpan ke Master Saja
+                  </button>
+                  <button type="button" class="btn btn-outlined" id="btn-clear-manual-input">
+                    <span class="material-symbols-rounded" aria-hidden="true">backspace</span>
+                    Clear Form
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="scraper-status hidden" id="scraper-status-strip">
+            <span class="material-symbols-rounded spin" aria-hidden="true">progress_activity</span>
+            <span id="scraper-status-text">Memproses...</span>
+          </div>
+        </div>
+
+        <!-- Preset Filter Chips -->
+        <div class="presets-bar">
+          <div class="chip-row" id="preset-chips-row"></div>
+          <div class="preset-actions">
+            <button type="button" class="btn btn-tonal btn-sm" id="btn-save-checked-as-preset">
+              <span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>
+              Simpan Centangan jadi Preset
+            </button>
+            <button type="button" class="btn btn-rose btn-sm hidden" id="btn-delete-active-preset">
+              <span class="material-symbols-rounded" aria-hidden="true">delete</span>
+              Hapus Preset Ini
+            </button>
+          </div>
+        </div>
+
+        <!-- Master Groups Table -->
+        <div class="m3-card table-card">
+          <div class="table-toolbar">
+            <div class="toolbar-left">
+              <label class="check-pill">
+                <input type="checkbox" id="chk-groups-all">
+                <span>Pilih Semua Terlihat (<span id="groups-checked-count">0</span>)</span>
+              </label>
+              <button type="button" class="btn btn-rose btn-sm hidden" id="btn-bulk-delete-groups">
+                <span class="material-symbols-rounded" aria-hidden="true">delete</span>
+                Hapus Terpilih
+              </button>
+              <button type="button" class="btn btn-rose btn-sm" data-action="clear-scraped" title="Hapus semua grup hasil scraping (grup manual tetap aman)">
+                <span class="material-symbols-rounded" aria-hidden="true">mop</span>
+                Clear Hasil Scrape
+              </button>
+              <button type="button" class="btn btn-outlined btn-sm" data-action="clear-all-groups" title="Kosongkan seluruh daftar grup">
+                <span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>
+                Clear Semua
+              </button>
+            </div>
+            <div class="toolbar-right">
+              <select id="groups-filter-status" class="m3-select" aria-label="Filter Status Grup">
+                <option value="all">Semua Status</option>
+                <option value="joined">Sudah Bergabung</option>
+                <option value="unjoined">Belum Bergabung (Kandidat)</option>
+                <option value="blacklisted">Di-Blacklist</option>
+              </select>
+              <input type="search" id="groups-search-input" class="m3-input input-sm" placeholder="Cari nama atau link grup...">
+            </div>
+          </div>
+
+          <div class="groups-list-container" id="master-groups-list"></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 4: AKUN FACEBOOK (MULTI-PROFILE CHROME)                 -->
+      <!-- ============================================================ -->
+      <section class="view-section" id="view-accounts">
+        <header class="page-header">
+          <div>
+            <h1>Profil Akun Facebook</h1>
+            <p class="subtitle">Setiap profil memiliki folder sesi Chrome terpisah agar Anda aman berganti akun tanpa keluar-masuk.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-open-account-modal">
+            <span class="material-symbols-rounded" aria-hidden="true">person_add</span>
+            Tambah Profil Akun
+          </button>
+        </header>
+
+        <div class="accounts-grid" id="accounts-grid"></div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 5: RIWAYAT & PENGATURAN KEAMANAN                        -->
+      <!-- ============================================================ -->
+      <section class="view-section" id="view-settings">
+        <header class="page-header">
+          <div>
+            <h1>Riwayat &amp; Pengaturan Ritme Aman</h1>
+            <p class="subtitle">Sesuaikan jeda acak, istirahat berkala, serta pantau catatan riwayat postingan.</p>
+          </div>
+        </header>
+
+        <div class="settings-layout">
+          <!-- Settings Form Card -->
+          <form class="m3-card settings-card" id="form-settings">
+            <h2>Pengaturan Keamanan &amp; Jeda</h2>
+            <div class="field-grid-2">
+              <label class="field-item">
+                <span>Jeda Aksi Minimum (ms)</span>
+                <input type="number" id="set-action-min" class="m3-input" min="500" max="30000">
+              </label>
+              <label class="field-item">
+                <span>Jeda Aksi Maksimum (ms)</span>
+                <input type="number" id="set-action-max" class="m3-input" min="800" max="60000">
+              </label>
+              <label class="field-item">
+                <span>Jeda Antar Grup Min (detik)</span>
+                <input type="number" id="set-group-min" class="m3-input" min="5" max="3600">
+              </label>
+              <label class="field-item">
+                <span>Jeda Antar Grup Maks (detik)</span>
+                <input type="number" id="set-group-max" class="m3-input" min="5" max="7200">
+              </label>
+              <label class="field-item">
+                <span>Cooling Break Tiap N Kartu (0 = mati)</span>
+                <input type="number" id="set-break-every" class="m3-input" min="0" max="100">
+              </label>
+              <label class="field-item">
+                <span>Durasi Cooling Break (detik)</span>
+                <input type="number" id="set-break-sec" class="m3-input" min="10" max="7200">
+              </label>
+              <label class="field-item">
+                <span>Cooldown Anti-Sundul (jam, 0 = mati)</span>
+                <input type="number" id="set-cooldown-hours" class="m3-input" min="0" max="720">
+              </label>
+              <label class="field-item">
+                <span>Mode Default Saat Buka</span>
+                <select id="set-default-mode" class="m3-select">
+                  <option value="autofill">Auto-Fill (Klik Manual)</option>
+                  <option value="autopost">Full Auto-Post</option>
+                </select>
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary" style="margin-top: 16px;">
+              <span class="material-symbols-rounded" aria-hidden="true">save</span>
+              Simpan Pengaturan
+            </button>
+          </form>
+
+          <!-- History Log Card -->
+          <div class="m3-card history-card">
+            <div class="history-head">
+              <h2>Riwayat Eksekusi Terbaru</h2>
+              <button type="button" class="btn btn-text btn-sm" id="btn-clear-history">Bersihkan Riwayat</button>
+            </div>
+            <div class="history-list" id="history-list"></div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- MODAL DIALOG: TAMBAH / EDIT PRODUK (Native <dialog>)         -->
+  <!-- ============================================================ -->
+  <dialog id="dialog-product" closedby="any" aria-labelledby="dialog-product-title">
+    <div class="dialog-box dialog-lg">
+      <div class="dialog-head">
+        <h1 id="dialog-product-title">Tambah Produk ke Katalog</h1>
+        <button type="button" class="icon-btn" id="btn-close-product-dialog" aria-label="Tutup">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <form id="form-product" class="dialog-body">
+        <input type="hidden" id="prod-id">
+
+        <div class="field-grid-2">
+          <label class="field-item span-2">
+            <span>Judul Produk <small>(mendukung Spintax <code>{Opsi A|Opsi B}</code>)</small></span>
+            <input type="text" id="prod-title" class="m3-input" required placeholder="Contoh: {Sepatu Running|Sneakers Olahraga} Ringan Empuk">
+          </label>
+
+          <label class="field-item">
+            <span>Harga (Rp)</span>
+            <input type="text" id="prod-price" inputmode="numeric" class="m3-input" required placeholder="Contoh: 250.000">
+          </label>
+
+          <label class="field-item">
+            <span>Kondisi Barang</span>
+            <select id="prod-condition" class="m3-select">
+              <option value="new">Baru</option>
+              <option value="used_like_new">Bekas - Seperti Baru</option>
+              <option value="used_good">Bekas - Baik</option>
+              <option value="used_fair">Bekas - Layak</option>
+            </select>
+          </label>
+
+          <div class="field-item combo-wrap">
+            <label for="prod-category">Kategori Marketplace</label>
+            <div class="combo-input-box">
+              <input type="text" id="prod-category" class="m3-input" autocomplete="off" placeholder="Pilih atau ketik kategori...">
+              <button type="button" class="combo-chevron" id="btn-toggle-category-menu" aria-label="Buka pilihan kategori">
+                <span class="material-symbols-rounded" aria-hidden="true">expand_more</span>
+              </button>
+            </div>
+            <ul class="combo-menu hidden" id="prod-category-menu" role="listbox" aria-label="Daftar Kategori Marketplace"></ul>
+          </div>
+
+          <label class="field-item">
+            <span>Lokasi (Kota / Kecamatan)</span>
+            <input type="text" id="prod-location" class="m3-input" placeholder="Contoh: Surabaya">
+          </label>
+
+          <label class="field-item span-2">
+            <span>Kata Kunci Grup Cross-Post <small>(pisahkan dengan koma, cth: <code>jual beli, surabaya, elektronik</code>)</small></span>
+            <input type="text" id="prod-keywords" class="m3-input" placeholder="jual beli, surabaya, sidoarjo">
+          </label>
+
+          <div class="field-item span-2">
+            <div class="desc-label-row">
+              <span>Deskripsi / Keterangan Produk</span>
+              <div class="token-chips">
+                <button type="button" class="mini-chip" data-insert-token="{judul}">+ {judul}</button>
+                <button type="button" class="mini-chip" data-insert-token="{harga}">+ {harga}</button>
+                <button type="button" class="mini-chip" data-insert-token="{lokasi}">+ {lokasi}</button>
+                <button type="button" class="mini-chip" data-insert-token="{Ready stok|Stok terbatas}">+ {Spintax}</button>
+              </div>
+            </div>
+            <textarea id="prod-description" class="m3-textarea" rows="5" placeholder="{Halo|Permisi} kak! Ready {judul} kondisi {kondisi} harga cuma {harga}.&#10;Bisa COD sekitar {lokasi} atau kirim ekspedisi."></textarea>
+          </div>
+
+          <div class="field-item span-2">
+            <div class="toggles-row">
+              <label class="check-pill"><input type="checkbox" id="prod-meetup-public" checked> <span>Pertemuan tempat umum</span></label>
+              <label class="check-pill"><input type="checkbox" id="prod-meetup-pickup"> <span>Ambil di rumah</span></label>
+              <label class="check-pill"><input type="checkbox" id="prod-meetup-dropoff"> <span>Antar ke rumah</span></label>
+              <label class="check-pill"><input type="checkbox" id="prod-hide-friends"> <span>Sembunyikan dari teman FB</span></label>
+            </div>
+          </div>
+
+          <!-- Photos -->
+          <div class="field-item span-2">
+            <span>Foto Produk (Maks 10 foto, tersimpan rapi per produk)</span>
+            <div class="photo-thumbs-row" id="prod-existing-photos"></div>
+            <label class="file-dropzone">
+              <input type="file" id="prod-new-photos" accept="image/*" multiple hidden>
+              <span class="material-symbols-rounded" aria-hidden="true">add_photo_alternate</span>
+              <span id="prod-new-photos-label">Klik untuk memilih foto produk baru...</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="dialog-foot">
+          <button type="button" class="btn btn-outlined" id="btn-cancel-product">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-product">Simpan Produk</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- ============================================================ -->
+  <!-- MODAL DIALOG: TAMBAH PROFIL AKUN                             -->
+  <!-- ============================================================ -->
+  <dialog id="dialog-account" closedby="any" aria-labelledby="dialog-account-title">
+    <div class="dialog-box">
+      <div class="dialog-head">
+        <h1 id="dialog-account-title">Tambah Profil Akun Chrome</h1>
+        <button type="button" class="icon-btn" id="btn-close-account-dialog" aria-label="Tutup">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="form-account" class="dialog-body">
+        <label class="field-item">
+          <span>Nama Profil</span>
+          <input type="text" id="acc-name" class="m3-input" required autofocus placeholder="Contoh: Akun Toko Kedua">
+        </label>
+        <label class="field-item" style="margin-top: 12px;">
+          <span>Catatan (Opsional)</span>
+          <input type="text" id="acc-notes" class="m3-input" placeholder="Khusus jualan fashion / elektronik">
+        </label>
+        <div class="dialog-foot">
+          <button type="button" class="btn btn-outlined" id="btn-cancel-account">Batal</button>
+          <button type="submit" class="btn btn-primary">Buat Profil</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- ============================================================ -->
+  <!-- MODAL DIALOG: DETAIL VARIASI TEKS KARTU                      -->
+  <!-- ============================================================ -->
+  <dialog id="dialog-card-preview" closedby="any" aria-labelledby="dialog-card-preview-title">
+    <div class="dialog-box">
+      <div class="dialog-head">
+        <h1 id="dialog-card-preview-title">Detail Teks Kartu</h1>
+        <button type="button" class="icon-btn" id="btn-close-card-preview" aria-label="Tutup">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="preview-title" id="modal-card-title"></div>
+        <pre class="preview-body" id="modal-card-text"></pre>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ============================================================ -->
+  <!-- MODAL DIALOG: KONFIRMASI & INPUT PRESET (Pengganti Native)    -->
+  <!-- ============================================================ -->
+  <dialog id="dialog-confirm" closedby="any" aria-labelledby="dialog-confirm-title">
+    <div class="dialog-box">
+      <div class="dialog-head">
+        <h1 id="dialog-confirm-title">Konfirmasi</h1>
+      </div>
+      <p id="dialog-confirm-msg" style="margin:0;color:var(--text-muted);font-size:0.92rem;"></p>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-outlined" id="btn-confirm-cancel" autofocus>Batal</button>
+        <button type="button" class="btn btn-rose" id="btn-confirm-ok">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-prompt" closedby="any" aria-labelledby="dialog-prompt-title">
+    <div class="dialog-box">
+      <div class="dialog-head">
+        <h1 id="dialog-prompt-title">Simpan Preset Grup</h1>
+        <button type="button" class="icon-btn" id="btn-prompt-close" aria-label="Tutup">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="form-prompt" class="dialog-body">
+        <label class="field-item">
+          <span id="dialog-prompt-label">Nama Preset Kategori</span>
+          <input type="text" id="dialog-prompt-input" class="m3-input" required placeholder="Contoh: Grup Jual Beli Gresik & Surabaya">
+        </label>
+        <div class="dialog-foot">
+          <button type="button" class="btn btn-outlined" id="btn-prompt-cancel">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btn-prompt-ok">Simpan Preset</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1937 @@
+/* ==========================================================================
+   FB Poster Studio V4 — Frontend Controller (Material Pastel + Kanban)
+   ========================================================================== */
+
+const socket = window.io();
+
+const CONDITION_LABELS = {
+  new: 'Baru',
+  used_like_new: 'Bekas - Seperti Baru',
+  used_good: 'Bekas - Baik',
+  used_fair: 'Bekas - Layak',
+};
+
+const state = {
+  activeView: 'wizard',
+  wizardStep: 1,
+  settings: {},
+  accounts: [],
+  products: [],
+  groupStore: { groups: [], presets: [] },
+  history: [],
+  queue: null,
+
+  // Wizard selections
+  selectedAccountId: 'akun-utama',
+  selectedProductId: null,
+  selectedScope: 'both',
+  selectedExecMode: 'autofill',
+  wizardGroupIds: new Set(),
+  wizardGroupSearch: '',
+
+  // Group Manager selections
+  activePresetId: null,
+  checkedGroupIds: new Set(),
+  groupSearch: '',
+  groupStatusFilter: 'all',
+
+  // Product modal temp state
+  editingPhotosKept: [],
+  lastColumnSignature: '',
+};
+
+// ── Safe DOM Element Builder (Zero raw innerHTML XSS) ───────────────────
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'className') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'style' && typeof v === 'string') node.style.cssText = v;
+    else if (k.startsWith('on') && typeof v === 'function') {
+      node.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (v === true) {
+      node.setAttribute(k, '');
+    } else {
+      node.setAttribute(k, String(v));
+    }
+  }
+  const list = Array.isArray(children) ? children : [children];
+  for (const child of list) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+function icon(name) {
+  return el('span', { className: 'material-symbols-rounded', 'aria-hidden': 'true', text: name });
+}
+
+function formatRupiah(digits) {
+  const clean = String(digits ?? '').replace(/\D/g, '');
+  if (!clean) return 'Rp 0';
+  return 'Rp ' + Number(clean).toLocaleString('id-ID');
+}
+
+function formatThousandDots(raw) {
+  const clean = String(raw ?? '').replace(/\D/g, '');
+  return clean ? Number(clean).toLocaleString('id-ID') : '';
+}
+
+function showToast(message, isError = false) {
+  const stack = document.getElementById('toast-stack');
+  const item = el('div', {
+    className: isError ? 'toast toast-error' : 'toast',
+    text: message,
+  });
+  stack.append(item);
+  setTimeout(() => item.remove(), 3600);
+}
+
+async function api(url, options = {}) {
+  const headers = options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
+  const res = await fetch(url, {
+    ...options,
+    headers: { ...headers, ...(options.headers || {}) },
+    body:
+      options.body && !(options.body instanceof FormData) && typeof options.body !== 'string'
+        ? JSON.stringify(options.body)
+        : options.body,
+  });
+  const payload = await res.json().catch(() => ({ ok: false, error: 'Respons server tidak valid.' }));
+  if (!res.ok || !payload.ok) {
+    throw new Error(payload.error || 'Permintaan gagal diproses.');
+  }
+  return payload;
+}
+
+// ── Native <dialog> Light-Dismiss Fallback + M3 Confirm/Prompt Modals ───
+const MARKETPLACE_CATEGORIES = [
+  'Elektronik & Komputer',
+  'Handphone & Aksesoris',
+  'Tablet & E-Reader',
+  'Laptop & Aksesoris',
+  'Kamera & Fotografi',
+  'Video Game & Konsol',
+  'Pakaian & Aksesoris',
+  'Sepatu Pria',
+  'Sepatu Wanita',
+  'Tas & Koper',
+  'Jam Tangan & Perhiasan',
+  'Rumah Tangga',
+  'Mebel & Furnitur',
+  'Peralatan Dapur',
+  'Hobi & Koleksi',
+  'Olahraga & Outdoor',
+  'Suku Cadang Otomotif',
+  'Kesehatan & Kecantikan',
+  'Perlengkapan Bayi & Anak',
+  'Mainan & Game',
+];
+
+function setupDialogs() {
+  const dialogs = document.querySelectorAll('dialog[closedby="any"]');
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    for (const dialog of dialogs) {
+      let pressedOutside = false;
+      const isOutside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      dialog.addEventListener('pointerdown', (e) => {
+        pressedOutside = e.target === dialog && isOutside(e);
+      });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && e.target === dialog && isOutside(e)) dialog.close();
+        pressedOutside = false;
+      });
+    }
+  }
+}
+
+function confirmModal({ title = 'Konfirmasi Tindakan', message = '', okText = 'Ya, Lanjutkan', tone = 'rose' }) {
+  return new Promise((resolve) => {
+    const dialog = document.getElementById('dialog-confirm');
+    const titleEl = document.getElementById('dialog-confirm-title');
+    const msgEl = document.getElementById('dialog-confirm-msg');
+    const okBtn = document.getElementById('btn-confirm-ok');
+    const cancelBtn = document.getElementById('btn-confirm-cancel');
+
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    okBtn.textContent = okText;
+    okBtn.className = tone === 'primary' ? 'btn btn-primary' : 'btn btn-rose';
+
+    const finish = (val) => {
+      cleanup();
+      if (dialog.open) dialog.close();
+      resolve(val);
+    };
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    const onClose = () => finish(false);
+
+    function cleanup() {
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      dialog.removeEventListener('close', onClose);
+    }
+
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    dialog.addEventListener('close', onClose);
+    dialog.showModal();
+  });
+}
+
+function promptModal({
+  title = 'Simpan Preset Grup',
+  label = 'Nama Preset Kategori',
+  placeholder = 'Contoh: Grup Jual Beli Gresik',
+  okText = 'Simpan Preset',
+  initialValue = '',
+}) {
+  return new Promise((resolve) => {
+    const dialog = document.getElementById('dialog-prompt');
+    const form = document.getElementById('form-prompt');
+    const input = document.getElementById('dialog-prompt-input');
+    const cancelBtn = document.getElementById('btn-prompt-cancel');
+    const closeBtn = document.getElementById('btn-prompt-close');
+
+    document.getElementById('dialog-prompt-title').textContent = title;
+    document.getElementById('dialog-prompt-label').textContent = label;
+    document.getElementById('btn-prompt-ok').textContent = okText;
+    input.placeholder = placeholder;
+    input.value = initialValue;
+
+    const finish = (val) => {
+      cleanup();
+      if (dialog.open) dialog.close();
+      resolve(val);
+    };
+    const onSubmit = (e) => {
+      e.preventDefault();
+      const val = input.value.trim();
+      if (val) finish(val);
+    };
+    const onCancel = () => finish(null);
+    const onClose = () => finish(null);
+
+    function cleanup() {
+      form.removeEventListener('submit', onSubmit);
+      cancelBtn.removeEventListener('click', onCancel);
+      closeBtn.removeEventListener('click', onCancel);
+      dialog.removeEventListener('close', onClose);
+    }
+
+    form.addEventListener('submit', onSubmit);
+    cancelBtn.addEventListener('click', onCancel);
+    closeBtn.addEventListener('click', onCancel);
+    dialog.addEventListener('close', onClose);
+    dialog.showModal();
+    setTimeout(() => input.focus(), 40);
+  });
+}
+
+function setupCategoryCombobox() {
+  const input = document.getElementById('prod-category');
+  const toggleBtn = document.getElementById('btn-toggle-category-menu');
+  const menu = document.getElementById('prod-category-menu');
+  if (!input || !menu || !toggleBtn) return;
+
+  function renderOptions(filterText = '') {
+    const q = filterText.toLowerCase().trim();
+    const matches = q
+      ? MARKETPLACE_CATEGORIES.filter((c) => c.toLowerCase().includes(q))
+      : MARKETPLACE_CATEGORIES;
+
+    menu.replaceChildren();
+    if (matches.length === 0) {
+      menu.classList.add('hidden');
+      return;
+    }
+
+    for (const cat of matches) {
+      menu.append(
+        el(
+          'li',
+          {
+            role: 'option',
+            className: `combo-option ${input.value === cat ? 'active' : ''}`,
+            onPointerdown: (e) => {
+              e.preventDefault();
+              input.value = cat;
+              menu.classList.add('hidden');
+            },
+          },
+          [icon('sell'), cat]
+        )
+      );
+    }
+    menu.classList.remove('hidden');
+  }
+
+  input.addEventListener('focus', () => renderOptions(input.value));
+  input.addEventListener('input', () => renderOptions(input.value));
+  toggleBtn.addEventListener('click', () => {
+    if (menu.classList.contains('hidden')) {
+      input.focus();
+      renderOptions('');
+    } else {
+      menu.classList.add('hidden');
+    }
+  });
+  input.addEventListener('blur', () => {
+    setTimeout(() => menu.classList.add('hidden'), 150);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
+      e.stopPropagation();
+      menu.classList.add('hidden');
+    }
+  });
+}
+
+// ── Accessible Tabs in Group Manager (Modern Web Guidance) ──────────────
+function setupGroupTabs() {
+  const tabs = Array.from(document.querySelectorAll('.m3-tablist [role="tab"]'));
+  const panels = tabs.map((t) => document.getElementById(t.getAttribute('aria-controls') || t.id.replace('tab-', 'panel-')));
+
+  function activateTab(selectedTab) {
+    tabs.forEach((tab, idx) => {
+      const active = tab === selectedTab;
+      tab.setAttribute('aria-selected', String(active));
+      const panel = panels[idx];
+      if (panel) {
+        if (active) panel.removeAttribute('hidden');
+        else panel.setAttribute('hidden', 'until-found');
+      }
+    });
+  }
+
+  tabs.forEach((tab, idx) => {
+    tab.addEventListener('click', () => activateTab(tab));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const dir = e.key === 'ArrowRight' ? 1 : -1;
+        const next = tabs[(idx + dir + tabs.length) % tabs.length];
+        next.focus();
+        activateTab(next);
+      }
+    });
+    const panel = panels[idx];
+    if (panel) {
+      panel.addEventListener('beforematch', () => activateTab(tab));
+    }
+  });
+}
+
+// ── Navigation & Wizard Step Switching ──────────────────────────────────
+function switchView(viewName) {
+  state.activeView = viewName;
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === viewName);
+  });
+  document.querySelectorAll('.view-section').forEach((sec) => {
+    sec.classList.toggle('active', sec.id === `view-${viewName}`);
+  });
+}
+
+function setWizardStep(step) {
+  state.wizardStep = step;
+  document.querySelectorAll('.step-pill').forEach((pill) => {
+    const s = Number(pill.dataset.step);
+    pill.classList.toggle('active', s === step);
+    pill.classList.toggle('completed', s < step);
+  });
+  document.querySelectorAll('.wizard-stage').forEach((stage, i) => {
+    stage.classList.toggle('active', i + 1 === step);
+  });
+}
+
+// ── Renderers ───────────────────────────────────────────────────────────
+
+function renderSidebarMeta() {
+  document.getElementById('nav-product-count').textContent = String(state.products.length);
+  document.getElementById('nav-group-count').textContent = String(state.groupStore.groups.length);
+  const modeText = state.settings.executionMode === 'autopost' ? 'Mode Auto-Post' : 'Mode Auto-Fill';
+  document.getElementById('sidebar-mode-label').textContent = modeText;
+  document.getElementById('sidebar-delay-label').textContent =
+    `Jeda aman ${state.settings.delayGroupMinSec ?? 55}–${state.settings.delayGroupMaxSec ?? 110} dtk`;
+}
+
+function renderAccountsEverywhere() {
+  // 1. Wizard Step 1 Grid
+  const wizGrid = document.getElementById('wizard-account-grid');
+  wizGrid.replaceChildren();
+
+  if (!state.accounts.some((a) => a.id === state.selectedAccountId) && state.accounts[0]) {
+    state.selectedAccountId = state.accounts[0].id;
+  }
+
+  for (const acc of state.accounts) {
+    const selected = acc.id === state.selectedAccountId;
+    const statusChip = acc.loggedIn
+      ? el('span', { className: 'chip chip-mint' }, [icon('check_circle'), acc.fbName || 'Login Aktif'])
+      : el('span', { className: 'chip chip-peach' }, [icon('warning'), 'Perlu Cek / Login']);
+
+    const checkBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn btn-tonal btn-sm',
+        onClick: async (e) => {
+          e.stopPropagation();
+          await handleCheckLogin(acc.id, checkBtn);
+        },
+      },
+      [icon('login'), acc.loggedIn ? 'Cek Ulang Sesi' : 'Buka Chrome & Login']
+    );
+
+    const card = el(
+      'div',
+      {
+        className: `selectable-card ${selected ? 'selected' : ''}`,
+        onClick: () => {
+          state.selectedAccountId = acc.id;
+          renderAccountsEverywhere();
+        },
+      },
+      [
+        el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;' }, [
+          el('strong', { text: acc.name }),
+          statusChip,
+        ]),
+        el('div', { style: 'font-size:0.8rem;color:var(--text-muted);', text: acc.notes || `Folder sesi: data/sessions/${acc.id}` }),
+        el('div', { style: 'margin-top:auto;padding-top:6px;' }, [checkBtn]),
+      ]
+    );
+    wizGrid.append(card);
+  }
+
+  // 2. Accounts Page Grid
+  const pageGrid = document.getElementById('accounts-grid');
+  pageGrid.replaceChildren();
+  for (const acc of state.accounts) {
+    const verifyBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn btn-primary btn-sm',
+        onClick: () => handleCheckLogin(acc.id, verifyBtn),
+      },
+      [icon('verified'), acc.loggedIn ? 'Verifikasi Ulang' : 'Login di Chrome']
+    );
+
+    const openFbBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn btn-outlined btn-sm',
+        onClick: async () => {
+          try {
+            await api(`/api/accounts/${acc.id}/open-url`, {
+              method: 'POST',
+              body: { url: 'https://www.facebook.com/' },
+            });
+            showToast('Jendela Chrome dibuka.');
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        },
+      },
+      [icon('open_in_new'), 'Buka FB']
+    );
+
+    const delBtn =
+      state.accounts.length > 1
+        ? el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-rose btn-sm',
+              onClick: async () => {
+                const ok = await confirmModal({
+                  title: 'Hapus Profil Akun',
+                  message: `Hapus profil "${acc.name}" beserta folder sesi Chrome-nya?`,
+                  okText: 'Hapus Profil',
+                });
+                if (!ok) return;
+                try {
+                  const res = await api(`/api/accounts/${acc.id}`, { method: 'DELETE' });
+                  state.accounts = res.data;
+                  renderAccountsEverywhere();
+                  showToast('Profil akun dihapus.');
+                } catch (err) {
+                  showToast(err.message, true);
+                }
+              },
+            },
+            [icon('delete')]
+          )
+        : null;
+
+    pageGrid.append(
+      el('div', { className: 'm3-card', style: 'display:flex;flex-direction:column;gap:12px;' }, [
+        el('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:10px;' }, [
+          el('div', {}, [
+            el('h3', { style: 'margin:0;font-size:1.05rem;', text: acc.name }),
+            el('div', {
+              style: 'font-size:0.82rem;color:var(--text-muted);',
+              text: acc.fbName ? `Terhubung: ${acc.fbName}` : 'Belum terverifikasi',
+            }),
+          ]),
+          acc.loggedIn
+            ? el('span', { className: 'chip chip-mint', text: 'Aktif' })
+            : el('span', { className: 'chip chip-peach', text: 'Belum Login' }),
+        ]),
+        el('p', {
+          style: 'margin:0;font-size:0.83rem;color:var(--text-muted);',
+          text: acc.notes || 'Sesi tersimpan lokal dan terisolasi dari akun lain.',
+        }),
+        el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;' }, [
+          verifyBtn,
+          openFbBtn,
+          delBtn,
+        ]),
+      ])
+    );
+  }
+
+  // 3. Scraper Account Selects
+  for (const selId of ['scrape-joined-account', 'scrape-discover-account']) {
+    const sel = document.getElementById(selId);
+    sel.replaceChildren();
+    for (const acc of state.accounts) {
+      sel.append(
+        el('option', {
+          value: acc.id,
+          selected: acc.id === state.selectedAccountId,
+          text: `${acc.name}${acc.fbName ? ` (${acc.fbName})` : ''}`,
+        })
+      );
+    }
+  }
+}
+
+async function handleCheckLogin(accountId, buttonEl) {
+  const prevText = buttonEl.textContent;
+  buttonEl.disabled = true;
+  buttonEl.textContent = 'Memeriksa Chrome...';
+  try {
+    const res = await api(`/api/accounts/${accountId}/check-login`, { method: 'POST' });
+    state.accounts = res.accounts;
+    renderAccountsEverywhere();
+    if (res.data.loggedIn) {
+      showToast(`Sesi aktif: ${res.data.account.fbName || res.data.account.name}`);
+    } else {
+      showToast('Jendela Chrome terbuka! Silakan login ke Facebook lalu klik Cek Ulang.', true);
+    }
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    buttonEl.disabled = false;
+    buttonEl.textContent = prevText;
+  }
+}
+
+function renderCatalogAndWizardProducts() {
+  const activeProducts = state.products.filter((p) => p.status !== 'archived');
+  if (!activeProducts.some((p) => p.id === state.selectedProductId)) {
+    state.selectedProductId = activeProducts[0]?.id || null;
+  }
+
+  // 1. Wizard Step 2 Product Grid
+  const wizGrid = document.getElementById('wizard-product-grid');
+  wizGrid.replaceChildren();
+
+  if (activeProducts.length === 0) {
+    wizGrid.append(
+      el('div', { className: 'empty-col-placeholder', style: 'grid-column: 1 / -1;' }, [
+        el('p', { text: 'Katalog masih kosong. Tambahkan minimal 1 produk untuk mulai memposting.' }),
+      ])
+    );
+  } else {
+    for (const prod of activeProducts) {
+      const selected = prod.id === state.selectedProductId;
+      wizGrid.append(
+        el(
+          'div',
+          {
+            className: `selectable-card ${selected ? 'selected' : ''}`,
+            onClick: () => {
+              state.selectedProductId = prod.id;
+              renderCatalogAndWizardProducts();
+              void refreshWizardSpintaxPreview();
+            },
+          },
+          [
+            el('div', { style: 'display:flex;justify-content:space-between;gap:8px;' }, [
+              el('strong', { text: prod.title }),
+              el('span', { className: 'chip chip-periwinkle', text: `${prod.photos?.length || 0} foto` }),
+            ]),
+            el('div', { style: 'font-weight:700;color:var(--md-primary);', text: formatRupiah(prod.price) }),
+            el('div', {
+              style: 'font-size:0.78rem;color:var(--text-muted);',
+              text: `${CONDITION_LABELS[prod.condition] || 'Baru'}${prod.location ? ` • ${prod.location}` : ''}`,
+            }),
+          ]
+        )
+      );
+    }
+  }
+  void refreshWizardSpintaxPreview();
+
+  // 2. Full Catalog View
+  const catGrid = document.getElementById('catalog-grid');
+  catGrid.replaceChildren();
+
+  if (state.products.length === 0) {
+    catGrid.append(
+      el('div', { className: 'm3-card', style: 'grid-column: 1 / -1; text-align:center; padding: 42px;' }, [
+        icon('inventory_2'),
+        el('h3', { text: 'Belum Ada Produk di Katalog' }),
+        el('p', {
+          style: 'color:var(--text-muted);',
+          text: 'Simpan foto, harga, kategori, kondisi, dan teks Spintax produk Anda satu kali untuk dipakai berulang kali.',
+        }),
+      ])
+    );
+    return;
+  }
+
+  for (const prod of state.products) {
+    const firstPhoto = prod.photos?.[0]
+      ? `/media/products/${encodeURIComponent(prod.id)}/${encodeURIComponent(prod.photos[0])}`
+      : null;
+
+    const thumb = el('div', { className: 'product-thumb' }, [
+      firstPhoto
+        ? el('img', { src: firstPhoto, alt: prod.title, loading: 'lazy' })
+        : icon('image'),
+    ]);
+
+    const body = el('div', { className: 'product-body' }, [
+      el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;' }, [
+        el('span', { className: 'chip chip-mint', text: CONDITION_LABELS[prod.condition] || 'Baru' }),
+        prod.category ? el('span', { className: 'chip', text: prod.category }) : null,
+        el('span', { className: 'chip chip-lavender', text: `${prod.photos?.length || 0} foto` }),
+      ]),
+      el('strong', { style: 'font-size:1rem;', text: prod.title }),
+      el('div', { className: 'product-price', text: formatRupiah(prod.price) }),
+      el('div', {
+        style: 'font-size:0.8rem;color:var(--text-muted);',
+        text: prod.location ? `Lokasi: ${prod.location}` : 'Lokasi mengikuti default akun',
+      }),
+    ]);
+
+    const foot = el('div', { className: 'product-card-foot' }, [
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-tonal btn-sm',
+          onClick: () => {
+            state.selectedProductId = prod.id;
+            renderCatalogAndWizardProducts();
+            switchView('wizard');
+            setWizardStep(3);
+          },
+        },
+        [icon('send'), 'Pakai Posting']
+      ),
+      el('div', { style: 'display:flex;gap:6px;' }, [
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-outlined btn-sm',
+            onClick: () => openProductModal(prod),
+          },
+          [icon('edit'), 'Edit']
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-rose btn-sm',
+            onClick: async () => {
+              const ok = await confirmModal({
+                title: 'Hapus Produk',
+                message: `Hapus produk "${prod.title}" beserta seluruh fotonya dari katalog?`,
+                okText: 'Hapus Produk',
+              });
+              if (!ok) return;
+              const res = await api(`/api/products/${prod.id}`, { method: 'DELETE' });
+              state.products = res.data;
+              renderSidebarMeta();
+              renderCatalogAndWizardProducts();
+              showToast('Produk dihapus.');
+            },
+          },
+          [icon('delete')]
+        ),
+      ]),
+    ]);
+
+    catGrid.append(el('article', { className: 'product-card' }, [thumb, body, foot]));
+  }
+}
+
+async function refreshWizardSpintaxPreview() {
+  const box = document.getElementById('wizard-spintax-box');
+  const prod = state.products.find((p) => p.id === state.selectedProductId);
+  if (!prod) {
+    box.classList.add('hidden');
+    return;
+  }
+  try {
+    const res = await api('/api/spintax/preview', { method: 'POST', body: prod });
+    box.classList.remove('hidden');
+    document.getElementById('wizard-combo-badge').textContent =
+      `${res.data.combinations.toLocaleString('id-ID')} kombinasi unik`;
+    document.getElementById('wizard-preview-title').textContent = res.data.variant.title;
+    document.getElementById('wizard-preview-desc').textContent = res.data.variant.groupCaption;
+  } catch {
+    box.classList.add('hidden');
+  }
+}
+
+// ── Groups & Presets Rendering ──────────────────────────────────────────
+
+function renderGroupsAndPresets() {
+  const { groups, presets } = state.groupStore;
+
+  // 1. Preset Selects (Wizard + Manual Tab)
+  const wizPresetSel = document.getElementById('wizard-preset-select');
+  const manPresetSel = document.getElementById('manual-preset-select');
+  wizPresetSel.replaceChildren(el('option', { value: '', text: '-- Pilih dari Preset Kategori --' }));
+  manPresetSel.replaceChildren(el('option', { value: '', text: '-- Atau pilih Preset yang ada --' }));
+
+  for (const p of presets) {
+    wizPresetSel.append(el('option', { value: p.id, text: `${p.name} (${p.groupIds.length} grup)` }));
+    manPresetSel.append(el('option', { value: p.id, text: p.name }));
+  }
+
+  // 2. Preset Chips on Groups Page
+  const chipRow = document.getElementById('preset-chips-row');
+  chipRow.replaceChildren();
+  chipRow.append(
+    el('button', {
+      type: 'button',
+      className: `filter-chip ${state.activePresetId === null ? 'active' : ''}`,
+      text: `Semua Grup (${groups.length})`,
+      onClick: () => {
+        state.activePresetId = null;
+        renderGroupsAndPresets();
+      },
+    })
+  );
+
+  for (const p of presets) {
+    chipRow.append(
+      el('button', {
+        type: 'button',
+        className: `filter-chip ${state.activePresetId === p.id ? 'active' : ''}`,
+        text: `${p.name} (${p.groupIds.length})`,
+        onClick: () => {
+          state.activePresetId = p.id;
+          renderGroupsAndPresets();
+        },
+      })
+    );
+  }
+
+  document
+    .getElementById('btn-delete-active-preset')
+    .classList.toggle('hidden', state.activePresetId === null);
+
+  // 3. Wizard Step 3 Group Checklist
+  renderWizardGroupPicker();
+
+  // 4. Master Groups List
+  renderMasterGroupsTable();
+}
+
+function renderWizardGroupPicker() {
+  const pickerWrap = document.getElementById('wizard-group-picker');
+  const crossWrap = document.getElementById('wrap-crosspost-toggle');
+  pickerWrap.classList.toggle('hidden', state.selectedScope === 'marketplace');
+  crossWrap.classList.toggle('hidden', state.selectedScope === 'groups');
+
+  const listEl = document.getElementById('wizard-group-list');
+  listEl.replaceChildren();
+
+  const activeGroups = state.groupStore.groups.filter((g) => !g.isBlacklisted);
+  const kw = state.wizardGroupSearch.toLowerCase().trim();
+  const visible = kw
+    ? activeGroups.filter((g) => g.name.toLowerCase().includes(kw))
+    : activeGroups;
+
+  document.getElementById('wizard-selected-group-count').textContent = String(state.wizardGroupIds.size);
+
+  if (visible.length === 0) {
+    listEl.append(
+      el('div', {
+        style: 'grid-column:1/-1;padding:16px;text-align:center;color:var(--text-muted);font-size:0.84rem;',
+        text: 'Belum ada grup aktif. Tarik grup terlebih dahulu di menu Manajemen Grup.',
+      })
+    );
+    return;
+  }
+
+  for (const g of visible) {
+    const cb = el('input', {
+      type: 'checkbox',
+      checked: state.wizardGroupIds.has(g.id),
+      onChange: (e) => {
+        if (e.target.checked) state.wizardGroupIds.add(g.id);
+        else state.wizardGroupIds.delete(g.id);
+        document.getElementById('wizard-selected-group-count').textContent = String(
+          state.wizardGroupIds.size
+        );
+      },
+    });
+
+    const badge = !g.joined
+      ? el('span', { className: 'chip chip-peach', style: 'font-size:0.68rem;padding:2px 7px;', text: 'Belum Join' })
+      : null;
+
+    listEl.append(
+      el('label', { className: 'group-pick-item', title: `${g.name}\n${g.url}` }, [
+        cb,
+        el('span', { className: 'group-pick-name', text: g.name }),
+        badge,
+      ])
+    );
+  }
+}
+
+function getFilteredMasterGroups() {
+  const { groups, presets } = state.groupStore;
+  const activePreset = presets.find((p) => p.id === state.activePresetId);
+  const presetSet = activePreset ? new Set(activePreset.groupIds) : null;
+  const q = state.groupSearch.toLowerCase().trim();
+
+  return groups.filter((g) => {
+    if (presetSet && !presetSet.has(g.id)) return false;
+    if (state.groupStatusFilter === 'joined' && (g.isBlacklisted || !g.joined)) return false;
+    if (state.groupStatusFilter === 'unjoined' && g.joined) return false;
+    if (state.groupStatusFilter === 'blacklisted' && !g.isBlacklisted) return false;
+    if (q && !g.name.toLowerCase().includes(q) && !g.url.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function renderMasterGroupsTable() {
+  const container = document.getElementById('master-groups-list');
+  container.replaceChildren();
+  const visible = getFilteredMasterGroups();
+
+  const chkAll = document.getElementById('chk-groups-all');
+  const visibleCheckedCount = visible.filter((g) => state.checkedGroupIds.has(g.id)).length;
+  chkAll.checked = visible.length > 0 && visibleCheckedCount === visible.length;
+  chkAll.indeterminate = visibleCheckedCount > 0 && visibleCheckedCount < visible.length;
+
+  document.getElementById('groups-checked-count').textContent = String(state.checkedGroupIds.size);
+  document
+    .getElementById('btn-bulk-delete-groups')
+    .classList.toggle('hidden', state.checkedGroupIds.size === 0);
+
+  if (visible.length === 0) {
+    container.append(
+      el('div', { className: 'empty-col-placeholder' }, [
+        el('p', { text: 'Tidak ada grup pada filter ini. Gunakan panel di atas untuk menarik atau menambah grup.' }),
+      ])
+    );
+    return;
+  }
+
+  for (const g of visible) {
+    const cb = el('input', {
+      type: 'checkbox',
+      checked: state.checkedGroupIds.has(g.id),
+      onChange: (e) => {
+        if (e.target.checked) state.checkedGroupIds.add(g.id);
+        else state.checkedGroupIds.delete(g.id);
+        document.getElementById('groups-checked-count').textContent = String(state.checkedGroupIds.size);
+        document
+          .getElementById('btn-bulk-delete-groups')
+          .classList.toggle('hidden', state.checkedGroupIds.size === 0);
+      },
+    });
+
+    const privacyBadge =
+      g.privacy === 'public'
+        ? el('span', { className: 'chip chip-mint', text: 'Publik' })
+        : g.privacy === 'private'
+          ? el('span', { className: 'chip chip-lavender', text: 'Privat' })
+          : null;
+
+    const joinBadge = g.joined
+      ? el('span', { className: 'chip chip-periwinkle', text: 'Sudah Join' })
+      : el('span', { className: 'chip chip-peach', text: 'Belum Join' });
+
+    const blacklistBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: g.isBlacklisted ? 'btn btn-mint btn-sm' : 'btn btn-outlined btn-sm',
+        onClick: async () => {
+          const res = await api(`/api/groups/${g.id}`, {
+            method: 'PATCH',
+            body: { isBlacklisted: !g.isBlacklisted },
+          });
+          state.groupStore = res.groupStore;
+          renderGroupsAndPresets();
+        },
+      },
+      [icon(g.isBlacklisted ? 'check_circle' : 'block'), g.isBlacklisted ? 'Aktifkan' : 'Blacklist']
+    );
+
+    const openChromeBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn btn-tonal btn-sm',
+        title: 'Buka grup ini di Chrome akun terpilih (misal untuk klik Gabung manual)',
+        onClick: async () => {
+          try {
+            await api(`/api/accounts/${state.selectedAccountId}/open-url`, {
+              method: 'POST',
+              body: { url: g.url },
+            });
+            showToast(`Membuka "${g.name}" di Chrome...`);
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        },
+      },
+      [icon('open_in_browser'), g.joined ? 'Buka' : 'Buka & Gabung']
+    );
+
+    const toggleJoinedBtn = !g.joined
+      ? el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-text btn-sm',
+            onClick: async () => {
+              const res = await api(`/api/groups/${g.id}`, {
+                method: 'PATCH',
+                body: { joined: true },
+              });
+              state.groupStore = res.groupStore;
+              renderGroupsAndPresets();
+              showToast('Status grup diubah menjadi Sudah Join.');
+            },
+          },
+          ['Tandai Sudah Join']
+        )
+      : null;
+
+    container.append(
+      el('div', { className: `group-row ${g.isBlacklisted ? 'blacklisted' : ''}` }, [
+        cb,
+        el('div', { className: 'group-row-main' }, [
+          el('div', { className: 'group-row-title' }, [
+            el('span', { text: g.name }),
+            privacyBadge,
+            joinBadge,
+            g.isBlacklisted ? el('span', { className: 'chip chip-rose', text: 'Blacklist' }) : null,
+          ]),
+          el('div', {
+            className: 'group-row-sub',
+            text: `${g.url}${g.memberInfo ? ` • ${g.memberInfo}` : ''}`,
+          }),
+        ]),
+        el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;' }, [
+          toggleJoinedBtn,
+          openChromeBtn,
+          blacklistBtn,
+        ]),
+      ])
+    );
+  }
+}
+
+// ── 3-COLUMN KANBAN STAGE BOARD RENDERER (CARD-BY-CARD) ─────────────────
+
+function renderQueueBoard(qState) {
+  state.queue = qState;
+  if (!qState) return;
+
+  const isRunning = qState.status === 'running';
+  const isPaused = qState.status === 'paused';
+  document.getElementById('nav-running-badge').classList.toggle('hidden', !isRunning && !isPaused);
+
+  // Header & Stats
+  document.getElementById('board-product-title').textContent =
+    qState.productTitle || 'Belum Ada Antrean Aktif';
+  document.getElementById('board-mode-chip').textContent =
+    qState.executionMode === 'autopost' ? 'Full Auto-Post' : 'Auto-Fill (Klik Manual)';
+
+  const statusLabels = {
+    idle: 'Kosong',
+    ready: 'Siap Dijalankan',
+    running: 'Sedang Berjalan',
+    paused: 'Dijeda',
+    stopped: 'Dihentikan',
+    completed: 'Selesai Semua',
+  };
+  const statusChip = document.getElementById('board-status-chip');
+  statusChip.textContent = statusLabels[qState.status] || qState.status;
+  statusChip.className =
+    qState.status === 'running'
+      ? 'chip chip-periwinkle'
+      : qState.status === 'completed'
+        ? 'chip chip-mint'
+        : qState.status === 'paused'
+          ? 'chip chip-peach'
+          : 'chip';
+
+  document.getElementById('board-account-sub').textContent = qState.accountName
+    ? `Akun aktif: ${qState.accountName} • Total ${qState.counts.total} kartu target`
+    : 'Susun kartu dari Tahap 1–3 terlebih dahulu.';
+
+  document.getElementById('stat-queued').textContent = String(qState.counts.queued);
+  document.getElementById('stat-processing').textContent = String(qState.counts.processing);
+  document.getElementById('stat-done').textContent = String(qState.counts.done);
+  document.getElementById('stat-skipped').textContent = String(qState.counts.skipped);
+  document.getElementById('stat-failed').textContent = String(qState.counts.failed);
+
+  // Toolbar Buttons
+  document
+    .getElementById('btn-queue-start')
+    .classList.toggle('hidden', isRunning || isPaused || qState.counts.queued === 0);
+  document.getElementById('btn-queue-pause').classList.toggle('hidden', !isRunning);
+  document.getElementById('btn-queue-resume').classList.toggle('hidden', !isPaused);
+  document.getElementById('btn-queue-stop').classList.toggle('hidden', !isRunning && !isPaused);
+  document.getElementById('btn-queue-reconfigure').disabled = isRunning || isPaused;
+
+  // Wait / Cooling Break Banner
+  const banner = document.getElementById('board-wait-banner');
+  if (qState.waitBanner) {
+    banner.classList.remove('hidden');
+    document.getElementById('wait-banner-title').textContent = qState.waitBanner.label;
+    const mins = Math.floor(qState.waitBanner.remainingSec / 60);
+    const secs = qState.waitBanner.remainingSec % 60;
+    document.getElementById('wait-banner-timer').textContent =
+      `Sisa waktu: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  // Trigger View Transition ONLY when a card changes column/outcome so 1-second timer updates stay light
+  const signature = qState.cards.map((c) => `${c.id}:${c.column}:${c.outcome}`).join('|');
+  const changedColumns = signature !== state.lastColumnSignature;
+  state.lastColumnSignature = signature;
+
+  const performDomUpdate = () => {
+    const colQueued = document.getElementById('col-body-queued');
+    const colProcessing = document.getElementById('col-body-processing');
+    const colFinished = document.getElementById('col-body-finished');
+
+    colQueued.replaceChildren();
+    colProcessing.replaceChildren();
+    colFinished.replaceChildren();
+
+    const queuedCards = qState.cards.filter((c) => c.column === 'queued');
+    const processingCards = qState.cards.filter((c) => c.column === 'processing');
+    const finishedCards = qState.cards
+      .filter((c) => c.column === 'finished')
+      .slice()
+      .reverse(); // most recently finished on top!
+
+    document.getElementById('col-count-queued').textContent = String(queuedCards.length);
+    document.getElementById('col-count-processing').textContent = String(processingCards.length);
+    document.getElementById('col-count-finished').textContent = String(finishedCards.length);
+
+    if (queuedCards.length === 0) {
+      colQueued.append(el('div', { className: 'empty-col-placeholder', text: 'Tidak ada kartu mengantre.' }));
+    } else {
+      queuedCards.forEach((c) => colQueued.append(buildKanbanCard(c)));
+    }
+
+    if (processingCards.length === 0) {
+      colProcessing.append(
+        el('div', {
+          className: 'empty-col-placeholder',
+          text: isRunning ? 'Menyiapkan kartu berikutnya...' : 'Belum ada kartu yang sedang diproses.',
+        })
+      );
+    } else {
+      processingCards.forEach((c) => colProcessing.append(buildKanbanCard(c)));
+    }
+
+    if (finishedCards.length === 0) {
+      colFinished.append(el('div', { className: 'empty-col-placeholder', text: 'Hasil kartu selesai akan tampil di sini.' }));
+    } else {
+      finishedCards.forEach((c) => colFinished.append(buildKanbanCard(c)));
+    }
+  };
+
+  if (changedColumns && document.startViewTransition && state.activeView === 'wizard' && state.wizardStep === 4) {
+    document.startViewTransition(performDomUpdate);
+  } else {
+    performDomUpdate();
+  }
+}
+
+function buildKanbanCard(card) {
+  let stateClass = '';
+  if (card.column === 'processing') stateClass = 'state-processing';
+  else if (card.outcome === 'done') stateClass = 'state-done';
+  else if (card.outcome === 'skipped') stateClass = 'state-skipped';
+  else if (card.outcome === 'failed') stateClass = 'state-failed';
+
+  const typeBadge =
+    card.type === 'marketplace'
+      ? el('span', { className: 'chip chip-periwinkle', text: 'Marketplace' })
+      : el('span', { className: 'chip chip-lavender', text: 'Grup FB' });
+
+  const outcomeBadge =
+    card.outcome === 'done'
+      ? el('span', { className: 'chip chip-mint', text: 'Berhasil' })
+      : card.outcome === 'skipped'
+        ? el('span', { className: 'chip chip-peach', text: 'Di-Skip' })
+        : card.outcome === 'failed'
+          ? el('span', { className: 'chip chip-rose', text: 'Gagal' })
+          : null;
+
+  const progressSection =
+    card.column === 'processing'
+      ? el('div', { className: 'progress-track' }, [
+          el('div', { className: 'progress-fill', style: `width: ${card.percent || 15}%` }),
+        ])
+      : null;
+
+  const actions = [];
+
+  // Preview full Spintax text modal button
+  actions.push(
+    el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn btn-text btn-sm',
+        onClick: () => {
+          document.getElementById('modal-card-title').textContent =
+            `${card.targetName} — ${card.previewTitle}`;
+          document.getElementById('modal-card-text').textContent = card.previewText;
+          document.getElementById('dialog-card-preview').showModal();
+        },
+      },
+      [icon('visibility'), 'Teks']
+    )
+  );
+
+  if (card.column === 'queued') {
+    actions.push(
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-outlined btn-sm',
+          title: 'Acak ulang variasi Spintax kartu ini',
+          onClick: () => api(`/api/queue/cards/${card.id}/reroll`, { method: 'POST' }),
+        },
+        [icon('casino'), 'Acak']
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-rose btn-sm',
+          onClick: () => api(`/api/queue/cards/${card.id}/skip`, { method: 'POST' }),
+        },
+        [icon('skip_next'), 'Lewati']
+      )
+    );
+  }
+
+  if (card.column === 'processing' && card.awaitingManualPublish) {
+    actions.push(
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn btn-mint btn-sm',
+          onClick: () => api(`/api/queue/cards/${card.id}/confirm`, { method: 'POST' }),
+        },
+        [icon('check_circle'), 'Sudah Saya Klik Terbitkan ✓']
+      )
+    );
+  }
+
+  if (card.column === 'finished') {
+    if (card.postUrl) {
+      actions.push(
+        el(
+          'a',
+          {
+            href: card.postUrl,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            className: 'btn btn-outlined btn-sm',
+            style: 'text-decoration:none;',
+          },
+          [icon('open_in_new'), 'Buka']
+        )
+      );
+    }
+    if (card.outcome === 'failed' || card.outcome === 'skipped') {
+      actions.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-tonal btn-sm',
+            onClick: async () => {
+              try {
+                await api(`/api/queue/cards/${card.id}/retry`, { method: 'POST' });
+                showToast(`Mengulang kartu "${card.targetName}"...`);
+              } catch (err) {
+                showToast(err.message, true);
+              }
+            },
+          },
+          [icon('refresh'), 'Ulangi Card Ini']
+        )
+      );
+    }
+  }
+
+  return el(
+    'article',
+    {
+      className: `queue-card ${stateClass}`,
+      style: `view-transition-name: q-${card.id}`,
+    },
+    [
+      el('div', { className: 'qcard-top' }, [
+        el('div', {}, [
+          el('div', { className: 'qcard-order', text: `#${String(card.order).padStart(2, '0')}` }),
+          el('div', { className: 'qcard-name', text: card.targetName }),
+        ]),
+        el('div', { style: 'display:flex;gap:5px;flex-wrap:wrap;' }, [typeBadge, outcomeBadge]),
+      ]),
+      el('div', { className: 'qcard-snippet', text: card.previewText }),
+      progressSection,
+      el('div', { className: 'qcard-status-line' }, [
+        icon(
+          card.column === 'processing'
+            ? 'autorenew'
+            : card.outcome === 'done'
+              ? 'task_alt'
+              : card.outcome === 'failed'
+                ? 'error'
+                : 'schedule'
+        ),
+        el('span', { text: card.stepLabel }),
+      ]),
+      el('div', { className: 'qcard-actions' }, actions),
+    ]
+  );
+}
+
+// ── Settings & History Renderer ─────────────────────────────────────────
+
+function renderSettingsAndHistory() {
+  const s = state.settings;
+  document.getElementById('set-action-min').value = s.delayActionMinMs ?? 1400;
+  document.getElementById('set-action-max').value = s.delayActionMaxMs ?? 3200;
+  document.getElementById('set-group-min').value = s.delayGroupMinSec ?? 55;
+  document.getElementById('set-group-max').value = s.delayGroupMaxSec ?? 110;
+  document.getElementById('set-break-every').value = s.coolingBreakEvery ?? 5;
+  document.getElementById('set-break-sec').value = s.coolingBreakSec ?? 240;
+  document.getElementById('set-cooldown-hours').value = s.cooldownHours ?? 24;
+  document.getElementById('set-default-mode').value = s.executionMode || 'autofill';
+
+  const list = document.getElementById('history-list');
+  list.replaceChildren();
+  if (!state.history.length) {
+    list.append(el('div', { className: 'empty-col-placeholder', text: 'Belum ada catatan riwayat eksekusi.' }));
+    return;
+  }
+
+  for (const h of state.history.slice(0, 100)) {
+    const badgeClass =
+      h.status === 'done' ? 'chip-mint' : h.status === 'skipped' ? 'chip-peach' : 'chip-rose';
+    const timeStr = new Date(h.at).toLocaleString('id-ID', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+
+    list.append(
+      el('div', { className: 'history-item' }, [
+        el('div', {}, [
+          el('strong', { text: `${h.targetName} — ${h.productTitle || ''}` }),
+          el('div', { style: 'color:var(--text-muted);font-size:0.78rem;', text: `${timeStr} • ${h.message || ''}` }),
+        ]),
+        el('span', { className: `chip ${badgeClass}`, text: h.status.toUpperCase() }),
+      ])
+    );
+  }
+}
+
+// ── Product Create/Edit Modal Logic ─────────────────────────────────────
+
+function openProductModal(product = null) {
+  const dialog = document.getElementById('dialog-product');
+  document.getElementById('dialog-product-title').textContent = product
+    ? 'Edit Produk Katalog'
+    : 'Tambah Produk ke Katalog';
+
+  document.getElementById('prod-id').value = product?.id || '';
+  document.getElementById('prod-title').value = product?.title || '';
+  document.getElementById('prod-price').value = product ? formatThousandDots(product.price) : '';
+  document.getElementById('prod-condition').value = product?.condition || 'new';
+  document.getElementById('prod-category').value = product?.category || '';
+  document.getElementById('prod-location').value = product?.location || '';
+  document.getElementById('prod-keywords').value = (product?.crosspostKeywords || []).join(', ');
+  document.getElementById('prod-description').value = product?.description || '';
+  document.getElementById('prod-meetup-public').checked = product?.meetupPublic ?? true;
+  document.getElementById('prod-meetup-pickup').checked = product?.meetupDoorPickup ?? false;
+  document.getElementById('prod-meetup-dropoff').checked = product?.meetupDoorDropoff ?? false;
+  document.getElementById('prod-hide-friends').checked = product?.hideFromFriends ?? false;
+
+  document.getElementById('prod-new-photos').value = '';
+  document.getElementById('prod-new-photos-label').textContent = 'Klik untuk memilih foto produk baru...';
+
+  state.editingPhotosKept = product?.photos ? [...product.photos] : [];
+  renderEditingPhotoThumbs(product?.id);
+
+  dialog.showModal();
+}
+
+function renderEditingPhotoThumbs(productId) {
+  const wrap = document.getElementById('prod-existing-photos');
+  wrap.replaceChildren();
+  if (!productId || state.editingPhotosKept.length === 0) return;
+
+  state.editingPhotosKept.forEach((filename, idx) => {
+    const src = `/media/products/${encodeURIComponent(productId)}/${encodeURIComponent(filename)}`;
+    wrap.append(
+      el('div', { className: 'photo-thumb-item' }, [
+        el('img', { src, alt: filename }),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'photo-thumb-remove',
+            'aria-label': 'Hapus foto ini',
+            onClick: () => {
+              state.editingPhotosKept.splice(idx, 1);
+              renderEditingPhotoThumbs(productId);
+            },
+          },
+          ['✕']
+        ),
+      ])
+    );
+  });
+}
+
+// ── Event Wiring & Bootstrap ────────────────────────────────────────────
+
+function wireEvents() {
+  // Sidebar navigation
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  // Wizard Stepper Pills & Back buttons
+  document.querySelectorAll('.step-pill').forEach((pill) => {
+    pill.addEventListener('click', () => setWizardStep(Number(pill.dataset.step)));
+  });
+  document.querySelectorAll('[data-goto-step]').forEach((btn) => {
+    btn.addEventListener('click', () => setWizardStep(Number(btn.dataset.gotoStep)));
+  });
+
+  document.getElementById('btn-goto-accounts').addEventListener('click', () => switchView('accounts'));
+  document.getElementById('btn-quick-new-product').addEventListener('click', () => openProductModal(null));
+  document.getElementById('btn-open-product-modal').addEventListener('click', () => openProductModal(null));
+
+  document.getElementById('btn-step1-next').addEventListener('click', () => setWizardStep(2));
+  document.getElementById('btn-step2-next').addEventListener('click', () => {
+    if (!state.selectedProductId) {
+      showToast('Pilih atau tambahkan minimal 1 produk terlebih dahulu.', true);
+      return;
+    }
+    setWizardStep(3);
+  });
+
+  document
+    .getElementById('btn-reroll-wizard-preview')
+    .addEventListener('click', () => void refreshWizardSpintaxPreview());
+
+  // Scope segmented buttons
+  document.querySelectorAll('#scope-selector .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedScope = btn.dataset.scope;
+      document.querySelectorAll('#scope-selector .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderWizardGroupPicker();
+    });
+  });
+
+  // Execution mode radio cards
+  document.querySelectorAll('input[name="execMode"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      state.selectedExecMode = radio.value;
+      document.getElementById('card-mode-autofill').classList.toggle('selected', radio.value === 'autofill');
+      document.getElementById('card-mode-autopost').classList.toggle('selected', radio.value === 'autopost');
+    });
+  });
+
+  // Wizard Group Picker helpers
+  document.getElementById('wizard-preset-select').addEventListener('change', (e) => {
+    const preset = state.groupStore.presets.find((p) => p.id === e.target.value);
+    if (preset) {
+      preset.groupIds.forEach((id) => state.wizardGroupIds.add(id));
+      renderWizardGroupPicker();
+    }
+  });
+  document.getElementById('wizard-group-search').addEventListener('input', (e) => {
+    state.wizardGroupSearch = e.target.value;
+    renderWizardGroupPicker();
+  });
+  document.getElementById('btn-wizard-select-joined').addEventListener('click', () => {
+    state.groupStore.groups
+      .filter((g) => !g.isBlacklisted && g.joined)
+      .forEach((g) => state.wizardGroupIds.add(g.id));
+    renderWizardGroupPicker();
+  });
+  document.getElementById('btn-wizard-clear-groups').addEventListener('click', () => {
+    state.wizardGroupIds.clear();
+    renderWizardGroupPicker();
+  });
+
+  // Prepare Queue Board -> Step 4
+  document.getElementById('btn-prepare-board').addEventListener('click', async () => {
+    if (!state.selectedProductId) {
+      showToast('Pilih produk terlebih dahulu di Tahap 2.', true);
+      return;
+    }
+    if (state.selectedScope !== 'marketplace' && state.wizardGroupIds.size === 0) {
+      showToast('Pilih minimal 1 grup target untuk diposting.', true);
+      return;
+    }
+
+    try {
+      const res = await api('/api/queue/prepare', {
+        method: 'POST',
+        body: {
+          accountId: state.selectedAccountId,
+          productId: state.selectedProductId,
+          scope: state.selectedScope,
+          groupIds: Array.from(state.wizardGroupIds),
+          executionMode: state.selectedExecMode,
+          enableMarketplaceCrosspost: document.getElementById('chk-enable-crosspost').checked,
+          respectCooldown: document.getElementById('chk-respect-cooldown').checked,
+        },
+      });
+      renderQueueBoard(res.data);
+      setWizardStep(4);
+      showToast(`Berhasil menyusun ${res.data.counts.total} kartu di Papan Eksekusi!`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Board Execution Controls
+  document.getElementById('btn-queue-start').addEventListener('click', async () => {
+    try {
+      await api('/api/queue/start', { method: 'POST' });
+      showToast('Pemrosesan antrean dimulai!');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+  document.getElementById('btn-queue-pause').addEventListener('click', () => api('/api/queue/pause', { method: 'POST' }));
+  document.getElementById('btn-queue-resume').addEventListener('click', () => api('/api/queue/resume', { method: 'POST' }));
+  document.getElementById('btn-queue-stop').addEventListener('click', () => api('/api/queue/stop', { method: 'POST' }));
+  document.getElementById('btn-skip-wait').addEventListener('click', () => api('/api/queue/skip-wait', { method: 'POST' }));
+
+  // Product Form & Modal
+  const prodDialog = document.getElementById('dialog-product');
+  document.getElementById('btn-close-product-dialog').addEventListener('click', () => prodDialog.close());
+  document.getElementById('btn-cancel-product').addEventListener('click', () => prodDialog.close());
+
+  document.getElementById('prod-price').addEventListener('input', (e) => {
+    e.target.value = formatThousandDots(e.target.value);
+  });
+
+  document.querySelectorAll('[data-insert-token]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const ta = document.getElementById('prod-description');
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      const token = chip.dataset.insertToken;
+      ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+      ta.focus();
+    });
+  });
+
+  document.getElementById('prod-new-photos').addEventListener('change', (e) => {
+    const count = e.target.files?.length || 0;
+    document.getElementById('prod-new-photos-label').textContent = count
+      ? `${count} file foto baru siap disimpan`
+      : 'Klik untuk memilih foto produk baru...';
+  });
+
+  document.getElementById('form-product').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('prod-id').value;
+    const fd = new FormData();
+    fd.append('title', document.getElementById('prod-title').value);
+    fd.append('price', document.getElementById('prod-price').value.replace(/\D/g, '') || '0');
+    fd.append('condition', document.getElementById('prod-condition').value);
+    fd.append('category', document.getElementById('prod-category').value);
+    fd.append('location', document.getElementById('prod-location').value);
+    fd.append('crosspostKeywords', document.getElementById('prod-keywords').value);
+    fd.append('description', document.getElementById('prod-description').value);
+    fd.append('meetupPublic', String(document.getElementById('prod-meetup-public').checked));
+    fd.append('meetupDoorPickup', String(document.getElementById('prod-meetup-pickup').checked));
+    fd.append('meetupDoorDropoff', String(document.getElementById('prod-meetup-dropoff').checked));
+    fd.append('hideFromFriends', String(document.getElementById('prod-hide-friends').checked));
+    fd.append('existingPhotos', JSON.stringify(state.editingPhotosKept));
+
+    const files = document.getElementById('prod-new-photos').files;
+    if (files) {
+      Array.from(files).forEach((f) => fd.append('newPhotos', f));
+    }
+
+    const saveBtn = document.getElementById('btn-save-product');
+    saveBtn.disabled = true;
+    try {
+      const res = await api(id ? `/api/products/${id}` : '/api/products', {
+        method: id ? 'PUT' : 'POST',
+        body: fd,
+      });
+      if (id) {
+        state.products = state.products.map((p) => (p.id === id ? res.data : p));
+      } else {
+        state.products.unshift(res.data);
+        state.selectedProductId = res.data.id;
+      }
+      renderSidebarMeta();
+      renderCatalogAndWizardProducts();
+      prodDialog.close();
+      showToast('Produk berhasil disimpan ke katalog!');
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+
+  // Group Scrapers & Manual Input
+  const statusStrip = document.getElementById('scraper-status-strip');
+  const statusText = document.getElementById('scraper-status-text');
+
+  document.getElementById('btn-run-scrape-joined').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    statusStrip.classList.remove('hidden');
+    statusText.textContent = 'Membuka Chrome & menarik daftar grup yang Anda ikuti...';
+    try {
+      const res = await api('/api/groups/scrape-joined', {
+        method: 'POST',
+        body: {
+          accountId: document.getElementById('scrape-joined-account').value,
+          keyword: document.getElementById('scrape-joined-keyword').value,
+          presetName: document.getElementById('scrape-joined-preset').value,
+        },
+      });
+      state.groupStore = res.data.groupStore;
+      renderSidebarMeta();
+      renderGroupsAndPresets();
+      showToast(`Selesai! Ditemukan ${res.data.scrapedCount} grup (+${res.data.added} baru).`);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      statusStrip.classList.add('hidden');
+    }
+  });
+
+  document.getElementById('btn-run-discover').addEventListener('click', async (e) => {
+    const query = document.getElementById('scrape-discover-query').value.trim();
+    if (!query) {
+      showToast('Masukkan kata kunci pencarian grup terlebih dahulu.', true);
+      return;
+    }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    statusStrip.classList.remove('hidden');
+    statusText.textContent = `Mencari grup "${query}" di Facebook...`;
+    try {
+      const res = await api('/api/groups/discover', {
+        method: 'POST',
+        body: {
+          accountId: document.getElementById('scrape-discover-account').value,
+          query,
+          publicOnly: document.getElementById('scrape-discover-public').checked,
+          presetName: document.getElementById('scrape-discover-preset').value,
+        },
+      });
+      state.groupStore = res.data.groupStore;
+      renderSidebarMeta();
+      renderGroupsAndPresets();
+      showToast(`Pencarian selesai! ${res.data.scrapedCount} grup ditemukan (+${res.data.added} baru).`);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      statusStrip.classList.add('hidden');
+    }
+  });
+
+  async function submitManualGroups({ requirePreset = false } = {}) {
+    const rawLinks = document.getElementById('manual-group-links').value;
+    if (!rawLinks.trim()) {
+      showToast('Tempel minimal 1 link grup Facebook terlebih dahulu.', true);
+      return;
+    }
+
+    let presetName = document.getElementById('manual-new-preset-name').value.trim();
+    const presetId = document.getElementById('manual-preset-select').value;
+
+    if (requirePreset && !presetName && !presetId) {
+      const asked = await promptModal({
+        title: 'Simpan Link Manual jadi Preset',
+        label: 'Nama Preset Baru',
+        placeholder: 'Contoh: Grup Jual Beli Gresik & Surabaya',
+        okText: 'Simpan & Buat Preset',
+      });
+      if (!asked) return;
+      presetName = asked;
+    }
+
+    try {
+      const res = await api('/api/groups/manual', {
+        method: 'POST',
+        body: {
+          rawLinks,
+          defaultJoined: document.getElementById('manual-joined-flag').checked,
+          presetName,
+          presetId,
+        },
+      });
+      state.groupStore = res.data.groupStore;
+      if (res.data.preset?.id) {
+        state.activePresetId = res.data.preset.id;
+      }
+      document.getElementById('manual-group-links').value = '';
+      document.getElementById('manual-new-preset-name').value = '';
+      renderSidebarMeta();
+      renderGroupsAndPresets();
+      showToast(
+        res.data.preset
+          ? `Tersimpan ke Preset "${res.data.preset.name}" (+${res.data.added} baru, ${res.data.updated} diperbarui)!`
+          : `Berhasil menyimpan link ke Master Grup (+${res.data.added} baru, ${res.data.updated} diperbarui).`
+      );
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  document
+    .getElementById('btn-save-manual-preset')
+    .addEventListener('click', () => void submitManualGroups({ requirePreset: true }));
+
+  document
+    .getElementById('btn-save-manual-groups')
+    .addEventListener('click', () => void submitManualGroups({ requirePreset: false }));
+
+  document.getElementById('btn-clear-manual-input').addEventListener('click', () => {
+    document.getElementById('manual-group-links').value = '';
+    document.getElementById('manual-new-preset-name').value = '';
+    document.getElementById('manual-preset-select').value = '';
+  });
+
+  // Group Filters, Bulk Select, Presets & Export
+  document.getElementById('groups-filter-status').addEventListener('change', (e) => {
+    state.groupStatusFilter = e.target.value;
+    renderMasterGroupsTable();
+  });
+  document.getElementById('groups-search-input').addEventListener('input', (e) => {
+    state.groupSearch = e.target.value;
+    renderMasterGroupsTable();
+  });
+  document.getElementById('chk-groups-all').addEventListener('change', (e) => {
+    const visible = getFilteredMasterGroups();
+    visible.forEach((g) => {
+      if (e.target.checked) state.checkedGroupIds.add(g.id);
+      else state.checkedGroupIds.delete(g.id);
+    });
+    renderMasterGroupsTable();
+  });
+
+  document.getElementById('btn-bulk-delete-groups').addEventListener('click', async () => {
+    if (!state.checkedGroupIds.size) return;
+    const ok = await confirmModal({
+      title: 'Hapus Grup Terpilih',
+      message: `Hapus ${state.checkedGroupIds.size} grup yang dicentang dari daftar?`,
+      okText: 'Hapus Terpilih',
+    });
+    if (!ok) return;
+    const res = await api('/api/groups/bulk-delete', {
+      method: 'POST',
+      body: { ids: Array.from(state.checkedGroupIds) },
+    });
+    state.checkedGroupIds.clear();
+    document.getElementById('chk-groups-all').checked = false;
+    state.groupStore = res.data;
+    renderSidebarMeta();
+    renderGroupsAndPresets();
+    showToast('Grup terpilih berhasil dihapus.');
+  });
+
+  document.getElementById('btn-clean-group-names').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/groups/clean', { method: 'POST' });
+      state.groupStore = res.data.store;
+      renderGroupsAndPresets();
+      showToast(`Berhasil merapikan ${res.data.fixed} nama grup!`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  async function handleClearGroups(sourceFilter) {
+    const scrapedCount = state.groupStore.groups.filter(
+      (g) => g.source === 'joined_scrape' || g.source === 'discover_scrape'
+    ).length;
+    const total = state.groupStore.groups.length;
+
+    if (sourceFilter === 'scraped' && scrapedCount === 0) {
+      showToast('Tidak ada grup hasil scraping untuk dibersihkan.');
+      return;
+    }
+    if (total === 0) {
+      showToast('Daftar grup sudah kosong.');
+      return;
+    }
+
+    const ok = await confirmModal({
+      title: sourceFilter === 'scraped' ? 'Clear Hasil Scraping' : 'Clear Semua Grup',
+      message:
+        sourceFilter === 'scraped'
+          ? `Hapus ${scrapedCount} grup hasil scraping dari daftar? (Link grup manual Anda tetap aman)`
+          : `Kosongkan seluruh daftar grup (${total} grup) beserta preset?`,
+      okText: sourceFilter === 'scraped' ? 'Clear Hasil Scrape' : 'Clear Semua',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api(`/api/groups?source=${encodeURIComponent(sourceFilter)}`, {
+        method: 'DELETE',
+      });
+      state.checkedGroupIds.clear();
+      state.wizardGroupIds.clear();
+      if (sourceFilter === 'all') state.activePresetId = null;
+      document.getElementById('chk-groups-all').checked = false;
+      state.groupStore = res.data;
+      renderSidebarMeta();
+      renderGroupsAndPresets();
+      showToast(
+        sourceFilter === 'scraped'
+          ? 'Hasil scraping berhasil dibersihkan!'
+          : 'Seluruh daftar grup berhasil dikosongkan!'
+      );
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  document.getElementById('btn-clear-all-groups').addEventListener('click', () => {
+    void handleClearGroups('all');
+  });
+
+  document.querySelectorAll('[data-action="clear-scraped"]').forEach((btn) => {
+    btn.addEventListener('click', () => void handleClearGroups('scraped'));
+  });
+  document.querySelectorAll('[data-action="clear-all-groups"]').forEach((btn) => {
+    btn.addEventListener('click', () => void handleClearGroups('all'));
+  });
+
+  document.getElementById('btn-save-checked-as-preset').addEventListener('click', async () => {
+    if (state.checkedGroupIds.size === 0) {
+      showToast('Centang minimal 1 grup di tabel bawah terlebih dahulu.', true);
+      return;
+    }
+    const name = await promptModal({
+      title: 'Buat Preset Kategori Grup',
+      label: `Nama Preset (${state.checkedGroupIds.size} grup terpilih)`,
+      placeholder: 'Contoh: Grup Apple & iPad Jatim',
+      okText: 'Simpan Preset',
+    });
+    if (!name) return;
+    const res = await api('/api/presets', {
+      method: 'POST',
+      body: { name, groupIds: Array.from(state.checkedGroupIds) },
+    });
+    state.groupStore = res.groupStore;
+    state.activePresetId = res.data.id;
+    renderGroupsAndPresets();
+    showToast(`Preset "${res.data.name}" disimpan!`);
+  });
+
+  document.getElementById('btn-delete-active-preset').addEventListener('click', async () => {
+    if (!state.activePresetId) return;
+    const ok = await confirmModal({
+      title: 'Hapus Preset Kategori',
+      message: 'Hapus preset kategori ini? (Daftar grup di dalamnya tetap tersimpan di Master Grup)',
+      okText: 'Hapus Preset',
+    });
+    if (!ok) return;
+    const res = await api(`/api/presets/${state.activePresetId}`, { method: 'DELETE' });
+    state.activePresetId = null;
+    state.groupStore = res.groupStore;
+    renderGroupsAndPresets();
+    showToast('Preset dihapus.');
+  });
+
+  document.getElementById('btn-export-groups').addEventListener('click', () => {
+    const visible = getFilteredMasterGroups();
+    if (!visible.length) {
+      showToast('Tidak ada grup untuk diekspor.', true);
+      return;
+    }
+    const content = visible.map((g) => `${g.name} | ${g.url}`).join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `daftar-grup-fb-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  // Account Modal
+  const accDialog = document.getElementById('dialog-account');
+  document.getElementById('btn-open-account-modal').addEventListener('click', () => accDialog.showModal());
+  document.getElementById('btn-close-account-dialog').addEventListener('click', () => accDialog.close());
+  document.getElementById('btn-cancel-account').addEventListener('click', () => accDialog.close());
+  document.getElementById('form-account').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/accounts', {
+        method: 'POST',
+        body: {
+          name: document.getElementById('acc-name').value,
+          notes: document.getElementById('acc-notes').value,
+        },
+      });
+      state.accounts.push(res.data);
+      document.getElementById('acc-name').value = '';
+      document.getElementById('acc-notes').value = '';
+      renderAccountsEverywhere();
+      accDialog.close();
+      showToast('Profil akun Chrome baru ditambahkan!');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Card Preview Dialog
+  document
+    .getElementById('btn-close-card-preview')
+    .addEventListener('click', () => document.getElementById('dialog-card-preview').close());
+
+  // Settings & Clear History
+  document.getElementById('form-settings').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/settings', {
+        method: 'PUT',
+        body: {
+          delayActionMinMs: Number(document.getElementById('set-action-min').value),
+          delayActionMaxMs: Number(document.getElementById('set-action-max').value),
+          delayGroupMinSec: Number(document.getElementById('set-group-min').value),
+          delayGroupMaxSec: Number(document.getElementById('set-group-max').value),
+          coolingBreakEvery: Number(document.getElementById('set-break-every').value),
+          coolingBreakSec: Number(document.getElementById('set-break-sec').value),
+          cooldownHours: Number(document.getElementById('set-cooldown-hours').value),
+          executionMode: document.getElementById('set-default-mode').value,
+        },
+      });
+      state.settings = res.data;
+      renderSidebarMeta();
+      showToast('Pengaturan ritme keamanan berhasil disimpan!');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  document.getElementById('btn-clear-history').addEventListener('click', async () => {
+    const ok = await confirmModal({
+      title: 'Bersihkan Riwayat',
+      message: 'Bersihkan seluruh catatan riwayat eksekusi?',
+      okText: 'Bersihkan',
+    });
+    if (!ok) return;
+    await api('/api/history', { method: 'DELETE' });
+    state.history = [];
+    renderSettingsAndHistory();
+    showToast('Riwayat dibersihkan.');
+  });
+
+  // Socket.io Real-time Events
+  socket.on('queue:state', (qState) => {
+    renderQueueBoard(qState);
+    if (qState.status === 'completed') {
+      void api('/api/history').then((r) => {
+        state.history = r.data;
+        renderSettingsAndHistory();
+      });
+    }
+  });
+
+  socket.on('scraper:progress', ({ message }) => {
+    statusStrip.classList.remove('hidden');
+    statusText.textContent = message;
+  });
+}
+
+async function init() {
+  setupDialogs();
+  setupCategoryCombobox();
+  setupGroupTabs();
+  wireEvents();
+
+  try {
+    const res = await api('/api/bootstrap');
+    state.settings = res.data.settings;
+    state.accounts = res.data.accounts;
+    state.products = res.data.products;
+    state.groupStore = res.data.groupStore;
+    state.history = res.data.history;
+
+    state.selectedExecMode = state.settings.executionMode || 'autofill';
+    document.querySelectorAll('input[name="execMode"]').forEach((r) => {
+      r.checked = r.value === state.selectedExecMode;
+    });
+    document.getElementById('card-mode-autofill').classList.toggle('selected', state.selectedExecMode === 'autofill');
+    document.getElementById('card-mode-autopost').classList.toggle('selected', state.selectedExecMode === 'autopost');
+
+    renderSidebarMeta();
+    renderAccountsEverywhere();
+    renderCatalogAndWizardProducts();
+    renderGroupsAndPresets();
+    renderSettingsAndHistory();
+    renderQueueBoard(res.data.queue);
+
+    // If a queue is already active on refresh, jump right to Step 4 Board
+    if (res.data.queue?.cards?.length > 0) {
+      setWizardStep(4);
+    }
+  } catch (err) {
+    showToast(`Gagal memuat data awal: ${err.message}`, true);
+  }
+}
+
+void init();

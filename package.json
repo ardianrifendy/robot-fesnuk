@@ -1,0 +1,18 @@
+{
+  "name": "robot-fesnuk",
+  "version": "4.0.0",
+  "description": "Robot Fesnuk — Asisten Otomasi Facebook Marketplace & Grup dengan Katalog Produk, Smart Scraper, dan Papan Eksekusi Kanban Card-by-Card bergaya Material Design 3 Pastel.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "multer": "^2.0.0",
+    "playwright": "^1.52.0",
+    "socket.io": "^4.8.1"
+  }
+}
