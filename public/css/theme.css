@@ -1227,6 +1227,49 @@ input[type="radio"]:focus-visible {
   flex-wrap: wrap;
 }
 
+/* ── Inline Delay Controls (Step 3 & Execution Board) ──────────────────── */
+.delay-inline-card {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  background: var(--bg-card-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.board-delay-drawer {
+  margin-bottom: 16px;
+  padding: 16px 20px;
+  background: #f6f8ff;
+  border-color: #c8d2f7;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.delay-inline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.delay-hint {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.delay-fields-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
 .wait-banner {
   background: var(--md-peach-bg);
   border: 1px solid var(--md-peach-border);

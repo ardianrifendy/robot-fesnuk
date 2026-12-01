@@ -363,9 +363,36 @@ function renderSidebarMeta() {
   document.getElementById('nav-product-count').textContent = String(state.products.length);
   document.getElementById('nav-group-count').textContent = String(state.groupStore.groups.length);
   const modeText = state.settings.executionMode === 'autopost' ? 'Mode Auto-Post' : 'Mode Auto-Fill';
+  const minS = state.settings.delayGroupMinSec ?? 55;
+  const maxS = state.settings.delayGroupMaxSec ?? 110;
+  const brk = state.settings.coolingBreakEvery ?? 5;
   document.getElementById('sidebar-mode-label').textContent = modeText;
   document.getElementById('sidebar-delay-label').textContent =
-    `Jeda aman ${state.settings.delayGroupMinSec ?? 55}–${state.settings.delayGroupMaxSec ?? 110} dtk`;
+    `Jeda aman ${minS}–${maxS} dtk`;
+
+  const boardDelayLbl = document.getElementById('btn-board-delay-label');
+  if (boardDelayLbl) {
+    boardDelayLbl.textContent =
+      brk > 0 ? `Delay: ${minS}–${maxS}s (Break ${brk}x)` : `Delay: ${minS}–${maxS}s`;
+  }
+}
+
+function syncQuickDelayInputs() {
+  const s = state.settings;
+  const pairs = [
+    ['wiz-delay-min', s.delayGroupMinSec ?? 55],
+    ['wiz-delay-max', s.delayGroupMaxSec ?? 110],
+    ['wiz-break-every', s.coolingBreakEvery ?? 5],
+    ['wiz-break-sec', s.coolingBreakSec ?? 240],
+    ['board-delay-min', s.delayGroupMinSec ?? 55],
+    ['board-delay-max', s.delayGroupMaxSec ?? 110],
+    ['board-break-every', s.coolingBreakEvery ?? 5],
+    ['board-break-sec', s.coolingBreakSec ?? 240],
+  ];
+  for (const [id, val] of pairs) {
+    const elNode = document.getElementById(id);
+    if (elNode) elNode.value = val;
+  }
 }
 
 function renderAccountsEverywhere() {
@@ -1397,6 +1424,7 @@ function renderSettingsAndHistory() {
   document.getElementById('set-break-sec').value = s.coolingBreakSec ?? 240;
   document.getElementById('set-cooldown-hours').value = s.cooldownHours ?? 24;
   document.getElementById('set-default-mode').value = s.executionMode || 'autofill';
+  syncQuickDelayInputs();
 
   const list = document.getElementById('history-list');
   list.replaceChildren();
@@ -1569,6 +1597,20 @@ function wireEvents() {
     }
 
     try {
+      // Save Step 3 delay inputs before preparing board
+      const stepSettingsRes = await api('/api/settings', {
+        method: 'PUT',
+        body: {
+          delayGroupMinSec: Number(document.getElementById('wiz-delay-min').value),
+          delayGroupMaxSec: Number(document.getElementById('wiz-delay-max').value),
+          coolingBreakEvery: Number(document.getElementById('wiz-break-every').value),
+          coolingBreakSec: Number(document.getElementById('wiz-break-sec').value),
+        },
+      });
+      state.settings = stepSettingsRes.data;
+      renderSidebarMeta();
+      renderSettingsAndHistory();
+
       const res = await api('/api/queue/prepare', {
         method: 'POST',
         body: {
@@ -1588,6 +1630,86 @@ function wireEvents() {
       showToast(err.message, true);
     }
   });
+
+  // Delay Presets & Live Board Delay Panel
+  const DELAY_PRESETS = {
+    fast: { min: 5, max: 10, every: 0, sec: 120 },
+    balanced: { min: 20, max: 45, every: 10, sec: 180 },
+    safe: { min: 55, max: 110, every: 5, sec: 240 },
+  };
+
+  document.querySelectorAll('[data-delay-preset]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const p = DELAY_PRESETS[chip.dataset.delayPreset];
+      if (!p) return;
+      for (const prefix of ['wiz', 'board']) {
+        document.getElementById(`${prefix}-delay-min`).value = p.min;
+        document.getElementById(`${prefix}-delay-max`).value = p.max;
+        document.getElementById(`${prefix}-break-every`).value = p.every;
+        document.getElementById(`${prefix}-break-sec`).value = p.sec;
+      }
+      if (!document.getElementById('board-delay-panel').classList.contains('hidden')) {
+        void applyBoardDelayLive();
+      } else {
+        showToast(`Preset delay dipilih (${p.min}–${p.max} dtk).`);
+      }
+    });
+  });
+
+  function toggleBoardDelayPanel(forceOpen) {
+    const panel = document.getElementById('board-delay-panel');
+    const toggleBtn = document.getElementById('btn-toggle-board-delay');
+    const shouldShow =
+      typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !shouldShow);
+    toggleBtn.setAttribute('aria-expanded', String(shouldShow));
+    if (shouldShow) syncQuickDelayInputs();
+  }
+
+  async function applyBoardDelayLive() {
+    try {
+      const minVal = Number(document.getElementById('board-delay-min').value);
+      const maxVal = Number(document.getElementById('board-delay-max').value);
+      const everyVal = Number(document.getElementById('board-break-every').value);
+      const secVal = Number(document.getElementById('board-break-sec').value);
+
+      const res = await api('/api/settings', {
+        method: 'PUT',
+        body: {
+          delayGroupMinSec: minVal,
+          delayGroupMaxSec: maxVal,
+          coolingBreakEvery: everyVal,
+          coolingBreakSec: secVal,
+        },
+      });
+      state.settings = res.data;
+      renderSidebarMeta();
+      renderSettingsAndHistory();
+
+      // If currently stuck in a long cooling break that user just disabled (0) or lowered below current timer, skip wait!
+      if (
+        state.queue?.waitBanner &&
+        ((state.queue.waitBanner.type === 'cooling_break' && res.data.coolingBreakEvery === 0) ||
+          state.queue.waitBanner.remainingSec > res.data.delayGroupMaxSec)
+      ) {
+        await api('/api/queue/skip-wait', { method: 'POST' });
+      }
+
+      showToast(`Delay diperbarui langsung (${res.data.delayGroupMinSec}–${res.data.delayGroupMaxSec} dtk)!`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  document
+    .getElementById('btn-toggle-board-delay')
+    .addEventListener('click', () => toggleBoardDelayPanel());
+  document
+    .getElementById('btn-wait-edit-delay')
+    .addEventListener('click', () => toggleBoardDelayPanel(true));
+  document
+    .getElementById('btn-apply-board-delay')
+    .addEventListener('click', () => void applyBoardDelayLive());
 
   // Board Execution Controls
   document.getElementById('btn-queue-start').addEventListener('click', async () => {

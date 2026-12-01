@@ -236,6 +236,39 @@
                 </label>
               </div>
 
+              <!-- Quick Delay Settings inside Step 3 -->
+              <div class="delay-inline-card">
+                <div class="delay-inline-head">
+                  <div>
+                    <span class="field-label">Jeda Antar Grup &amp; Istirahat Berkala</span>
+                    <small class="delay-hint">Mengatur kecepatan berpindah dari kartu ke kartu berikutnya.</small>
+                  </div>
+                  <div class="chip-row">
+                    <button type="button" class="mini-chip" data-delay-preset="fast">Cepat (5–10 dtk, Tanpa Istirahat)</button>
+                    <button type="button" class="mini-chip" data-delay-preset="balanced">Sedang (20–45 dtk)</button>
+                    <button type="button" class="mini-chip" data-delay-preset="safe">Aman (55–110 dtk)</button>
+                  </div>
+                </div>
+                <div class="delay-fields-row">
+                  <label class="field-item">
+                    <span>Jeda Min (detik)</span>
+                    <input type="number" id="wiz-delay-min" class="m3-input input-sm" min="5" max="3600" value="55">
+                  </label>
+                  <label class="field-item">
+                    <span>Jeda Maks (detik)</span>
+                    <input type="number" id="wiz-delay-max" class="m3-input input-sm" min="5" max="7200" value="110">
+                  </label>
+                  <label class="field-item">
+                    <span>Istirahat Tiap N Grup (0 = Mati)</span>
+                    <input type="number" id="wiz-break-every" class="m3-input input-sm" min="0" max="100" value="5">
+                  </label>
+                  <label class="field-item">
+                    <span>Durasi Istirahat (detik)</span>
+                    <input type="number" id="wiz-break-sec" class="m3-input input-sm" min="10" max="7200" value="240">
+                  </label>
+                </div>
+              </div>
+
               <!-- Group Picker Section (Hidden when scope === 'marketplace') -->
               <div class="group-target-picker" id="wizard-group-picker">
                 <div class="picker-toolbar">
@@ -325,10 +358,53 @@
                 <span class="material-symbols-rounded" aria-hidden="true">stop</span>
                 Hentikan
               </button>
+              <button type="button" class="btn btn-tonal" id="btn-toggle-board-delay" aria-expanded="false">
+                <span class="material-symbols-rounded" aria-hidden="true">timer</span>
+                <span id="btn-board-delay-label">Delay: 55–110 dtk</span>
+              </button>
               <button type="button" class="btn btn-outlined" data-goto-step="3" id="btn-queue-reconfigure">
                 <span class="material-symbols-rounded" aria-hidden="true">tune</span>
                 Ubah Target
               </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Live Delay & Cooling Control right on Execution Board -->
+          <div class="m3-card board-delay-drawer hidden" id="board-delay-panel">
+            <div class="delay-inline-head">
+              <div>
+                <strong>Pengaturan Delay Langsung (Berlaku Real-Time Tanpa Stop Antrean)</strong>
+                <small class="delay-hint">Ubah jeda antar grup atau matikan istirahat berkala (isi <code>0</code> pada Istirahat Tiap N Grup).</small>
+              </div>
+              <div class="chip-row">
+                <button type="button" class="mini-chip" data-delay-preset="fast">Cepat (5–10 dtk, Tanpa Istirahat)</button>
+                <button type="button" class="mini-chip" data-delay-preset="balanced">Sedang (20–45 dtk)</button>
+                <button type="button" class="mini-chip" data-delay-preset="safe">Aman (55–110 dtk)</button>
+              </div>
+            </div>
+            <div class="delay-fields-row">
+              <label class="field-item">
+                <span>Jeda Min (detik)</span>
+                <input type="number" id="board-delay-min" class="m3-input input-sm" min="5" max="3600">
+              </label>
+              <label class="field-item">
+                <span>Jeda Maks (detik)</span>
+                <input type="number" id="board-delay-max" class="m3-input input-sm" min="5" max="7200">
+              </label>
+              <label class="field-item">
+                <span>Istirahat Tiap N Grup (0 = Mati)</span>
+                <input type="number" id="board-break-every" class="m3-input input-sm" min="0" max="100">
+              </label>
+              <label class="field-item">
+                <span>Durasi Istirahat (detik)</span>
+                <input type="number" id="board-break-sec" class="m3-input input-sm" min="10" max="7200">
+              </label>
+              <div style="display:flex;align-items:flex-end;gap:8px;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-apply-board-delay" style="height:38px;padding:0 18px;">
+                  <span class="material-symbols-rounded" aria-hidden="true">check</span>
+                  Terapkan Delay
+                </button>
+              </div>
             </div>
           </div>
 
@@ -341,10 +417,16 @@
                 <span id="wait-banner-timer">00:00</span>
               </div>
             </div>
-            <button type="button" class="btn btn-tonal btn-sm" id="btn-skip-wait">
-              Lanjut Sekarang
-              <span class="material-symbols-rounded" aria-hidden="true">skip_next</span>
-            </button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outlined btn-sm" id="btn-wait-edit-delay">
+                <span class="material-symbols-rounded" aria-hidden="true">timer</span>
+                Ubah Delay
+              </button>
+              <button type="button" class="btn btn-tonal btn-sm" id="btn-skip-wait">
+                Lanjut Sekarang
+                <span class="material-symbols-rounded" aria-hidden="true">skip_next</span>
+              </button>
+            </div>
           </div>
 
           <!-- 3-COLUMN KANBAN STAGE BOARD -->
