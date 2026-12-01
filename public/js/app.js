@@ -1267,7 +1267,7 @@ function renderQueueBoard(qState) {
   const queuedKey = `${state.queueStacked ? 1 : 0}|${queuedCards
     .map((c) => `${c.id}:${c.previewText}`)
     .join('~')}`;
-  const processingKey = `${isRunning ? 1 : 0}|${processingCards
+  const processingKey = `${qState.status}|${queuedCards[0]?.id || 'none'}|${finishedCards.length > 0 ? 1 : 0}|${processingCards
     .map((c) => `${c.id}:${c.awaitingManualPublish ? 1 : 0}`)
     .join('~')}`;
   const finishedKey = `${state.finishedStacked ? 1 : 0}|${finishedCards
@@ -1282,7 +1282,12 @@ function renderQueueBoard(qState) {
     if (queuedCards.length === 0) {
       if (queueStackBtn) queueStackBtn.classList.add('hidden');
       colQueued.classList.remove('is-stacked');
-      colQueued.append(el('div', { className: 'empty-col-placeholder', text: 'Tidak ada kartu mengantre.' }));
+      colQueued.append(
+        el('div', { className: 'empty-col-placeholder' }, [
+          icon('inbox'),
+          el('span', { text: 'Tidak ada kartu mengantre.' }),
+        ])
+      );
     } else {
       renderStackedDeck({
         container: colQueued,
@@ -1309,16 +1314,92 @@ function renderQueueBoard(qState) {
     state.colRenderKeys.processing = processingKey;
     const colProcessing = document.getElementById('col-body-processing');
     colProcessing.replaceChildren();
-    if (processingCards.length === 0) {
+
+    if (processingCards.length > 0) {
+      processingCards.forEach((c) => colProcessing.append(buildKanbanCard(c)));
+    } else if (queuedCards.length > 0) {
+      const nextCard = queuedCards[0];
       colProcessing.append(
-        el('div', {
-          className: 'empty-col-placeholder',
-          text: isRunning ? 'Menyiapkan kartu berikutnya...' : 'Belum ada kartu yang sedang diproses.',
-        })
+        el('div', { className: 'process-standby-card' }, [
+          el('div', { className: 'process-standby-eyebrow' }, [
+            icon(isPaused ? 'pause_circle' : isRunning ? 'hourglass_top' : 'play_circle'),
+            el('span', {
+              id: 'proc-standby-eyebrow-text',
+              text: isPaused
+                ? 'Antrean Dijeda Sementara'
+                : isRunning
+                  ? 'Transisi ke Target Berikutnya'
+                  : 'Siap Memulai Eksekusi',
+            }),
+          ]),
+          el('div', {
+            className: 'qcard-name',
+            text: `#${String(nextCard.order).padStart(2, '0')} • ${nextCard.targetName}`,
+          }),
+          el('div', { className: 'qcard-status-line' }, [
+            icon('schedule'),
+            el('span', {
+              id: 'proc-standby-status',
+              text: isRunning ? 'Menyiapkan giliran berikutnya...' : 'Klik Mulai Jalankan untuk memproses.',
+            }),
+          ]),
+        ])
       );
     } else {
-      processingCards.forEach((c) => colProcessing.append(buildKanbanCard(c)));
+      colProcessing.append(
+        el('div', { className: 'process-standby-card' }, [
+          el('div', { className: 'process-standby-eyebrow' }, [
+            icon(finishedCards.length > 0 ? 'verified' : 'view_kanban'),
+            el('span', {
+              text: finishedCards.length > 0 ? 'Kloter Selesai Diproses' : 'Mesin Otomasi Siaga',
+            }),
+          ]),
+          el('div', {
+            className: 'qcard-name',
+            text:
+              finishedCards.length > 0
+                ? `Seluruh ${finishedCards.length} kartu target dalam kloter ini sudah selesai.`
+                : 'Susun kartu dari Tahap 1–3 untuk mulai memposting.',
+          }),
+        ])
+      );
     }
+
+    // Companion Live Telemetry & Batch Progress Panel (fills lower space cleanly so Column 2 is never empty!)
+    const stepDefs = [
+      { idx: 1, label: '1. Buka halaman & cek akses target' },
+      { idx: 2, label: '2. Tulis variasi Spintax & detail produk' },
+      { idx: 3, label: '3. Unggah foto katalog produk' },
+      { idx: 4, label: '4. Kirim & verifikasi postingan' },
+    ];
+
+    colProcessing.append(
+      el('div', { className: 'process-telemetry-card' }, [
+        el('div', {}, [
+          el('div', { className: 'telemetry-title', text: 'Tahapan Otomasi Browser' }),
+          el(
+            'div',
+            { className: 'telemetry-steps' },
+            stepDefs.map((s) =>
+              el('div', { className: 'telemetry-step', 'data-proc-step': String(s.idx) }, [
+                icon('radio_button_unchecked'),
+                el('span', { text: s.label }),
+              ])
+            )
+          ),
+        ]),
+        el('div', { className: 'telemetry-batch-box' }, [
+          el('div', { className: 'telemetry-batch-row' }, [
+            el('span', { text: 'Progres Kloter' }),
+            el('span', { id: 'proc-batch-pct-label', text: '0 / 0 selesai (0%)' }),
+          ]),
+          el('div', { className: 'progress-track' }, [
+            el('div', { className: 'progress-fill', id: 'proc-batch-fill', style: 'width: 0%' }),
+          ]),
+          el('div', { className: 'telemetry-sub-meta', id: 'proc-batch-sub', text: 'Menunggu eksekusi...' }),
+        ]),
+      ])
+    );
   }
 
   if (finishedKey !== state.colRenderKeys.finished) {
@@ -1329,7 +1410,12 @@ function renderQueueBoard(qState) {
     if (finishedCards.length === 0) {
       if (finStackBtn) finStackBtn.classList.add('hidden');
       colFinished.classList.remove('is-stacked');
-      colFinished.append(el('div', { className: 'empty-col-placeholder', text: 'Hasil kartu selesai akan tampil di sini.' }));
+      colFinished.append(
+        el('div', { className: 'empty-col-placeholder' }, [
+          icon('task_alt'),
+          el('span', { text: 'Hasil kartu selesai akan tampil di sini.' }),
+        ])
+      );
     } else {
       renderStackedDeck({
         container: colFinished,
@@ -1362,7 +1448,7 @@ function renderQueueBoard(qState) {
     }
   }
 
-  // In-Place Patching of dynamic step labels & progress bars (zero DOM node replacement on live ticks!)
+  // In-Place Patching of dynamic step labels, telemetry steps & batch progress (zero DOM node replacement on live ticks!)
   for (const card of qState.cards) {
     const cardNode = document.querySelector(`.queue-card[data-card-id="${card.id}"]`);
     if (!cardNode) continue;
@@ -1374,6 +1460,63 @@ function renderQueueBoard(qState) {
       if (fillNode.style.width !== targetWidth) fillNode.style.width = targetWidth;
     }
   }
+
+  // Patch Column 2 Standby & Telemetry Panel in-place
+  const standbyStatusEl = document.getElementById('proc-standby-status');
+  if (standbyStatusEl) {
+    const standbyMsg = qState.waitBanner
+      ? `${qState.waitBanner.label} (${qState.waitBanner.remainingSec} dtk)...`
+      : isPaused
+        ? 'Klik tombol Lanjutkan untuk meneruskan antrean.'
+        : isRunning
+          ? 'Menyiapkan halaman target berikutnya...'
+          : 'Siap dijalankan kapan saja.';
+    setTextIfChanged(standbyStatusEl, standbyMsg);
+  }
+
+  const activePct = processingCards[0]?.percent || 0;
+  const thresholds = [
+    { idx: 1, activeAt: 1, doneAt: 30 },
+    { idx: 2, activeAt: 30, doneAt: 65 },
+    { idx: 3, activeAt: 65, doneAt: 85 },
+    { idx: 4, activeAt: 85, doneAt: 100 },
+  ];
+  for (const t of thresholds) {
+    const stepEl = document.querySelector(`[data-proc-step="${t.idx}"]`);
+    if (!stepEl) continue;
+    const isDone = activePct >= t.doneAt;
+    const isAct = !isDone && activePct >= t.activeAt;
+    stepEl.classList.toggle('is-done', isDone);
+    stepEl.classList.toggle('is-active', isAct);
+    const ic = stepEl.querySelector('.material-symbols-rounded');
+    if (ic) {
+      setTextIfChanged(
+        ic,
+        isDone ? 'check_circle' : isAct ? 'pending' : 'radio_button_unchecked'
+      );
+    }
+  }
+
+  const totalCount = qState.counts.total || 0;
+  const finishedCount = finishedCards.length;
+  const batchPct = totalCount > 0 ? Math.round((finishedCount / totalCount) * 100) : 0;
+  setTextIfChanged(
+    document.getElementById('proc-batch-pct-label'),
+    `${finishedCount} / ${totalCount} selesai (${batchPct}%)`
+  );
+  const batchFillEl = document.getElementById('proc-batch-fill');
+  if (batchFillEl && batchFillEl.style.width !== `${batchPct}%`) {
+    batchFillEl.style.width = `${batchPct}%`;
+  }
+  const nextQueued = queuedCards[0];
+  setTextIfChanged(
+    document.getElementById('proc-batch-sub'),
+    nextQueued
+      ? `Berikutnya: #${String(nextQueued.order).padStart(2, '0')} • ${nextQueued.targetName}`
+      : totalCount > 0
+        ? `Berhasil: ${qState.counts.done} • Skip: ${qState.counts.skipped} • Gagal: ${qState.counts.failed}`
+        : 'Belum ada target dalam kloter.'
+  );
 }
 
 function toggleQueueStackMode(forceValue) {
