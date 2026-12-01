@@ -2008,8 +2008,20 @@ input[type="radio"]:focus-visible {
   color: var(--md-peach-text);
 }
 
+.queue-card.state-failed .qcard-status-line {
+  background: #ffecee;
+  border: 1px solid #f6bfc8;
+  color: #881b32;
+  border-radius: 10px;
+  padding: 8px 11px;
+}
+
 .queue-card.state-failed .qcard-status-line .material-symbols-rounded {
   color: var(--md-rose-text);
+}
+
+.queue-card.state-failed .qcard-status-text {
+  -webkit-line-clamp: 3;
 }
 
 .qcard-status-text {

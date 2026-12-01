@@ -346,6 +346,44 @@ function stripAnsi(str) {
 }
 
 /**
+ * Translate raw Playwright / network / DOM errors into clear, direct Bahasa Indonesia explanations.
+ */
+function formatStatusOrError(rawStr) {
+  const clean = stripAnsi(rawStr);
+  if (!clean) return '';
+
+  if (/Terbitkan\$\|\^Publikasikan|publishMarketplaceBtn/i.test(clean) && /Timeout/i.test(clean)) {
+    return 'Gagal kirim di form Jual-Beli grup: Tombol "Terbitkan/Posting" masih terkunci karena kolom wajib form grup (seperti Apa yang Anda jual / Kategori) belum lengkap.';
+  }
+  if (/\^Posting\$\|\^Post\$\|\^Kirim\$|postGroupBtn/i.test(clean) && /Timeout/i.test(clean)) {
+    return 'Gagal kirim diskusi grup: Tombol "Posting" tidak aktif atau ditahan aturan grup.';
+  }
+  if (/getByRole\('dialog'\)/i.test(clean) && /Timeout/i.test(clean)) {
+    return 'Gagal membuka form posting: Pop-up postingan grup tidak muncul (koneksi lambat atau dibatasi admin).';
+  }
+  if (/textbox|data-lexical-editor/i.test(clean) && /Timeout/i.test(clean)) {
+    return 'Gagal menulis caption: Kolom ketik postingan tidak ditemukan di dalam pop-up grup.';
+  }
+  if (/input\[type=["']?file["']?\]/i.test(clean) && /Timeout/i.test(clean)) {
+    return 'Gagal unggah foto: Input unggah gambar tidak ditemukan pada halaman ini.';
+  }
+  if (/combobox|menuitemradio|getByRole\('option'/i.test(clean) && /Timeout/i.test(clean)) {
+    return 'Gagal memilih opsi Kondisi/Kategori: Daftar pilihan dropdown Facebook tidak muncul.';
+  }
+  if (/page\.goto.*Timeout|ERR_TIMED_OUT|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_CONNECTION/i.test(clean)) {
+    return 'Gagal membuka halaman Facebook: Koneksi internet lambat atau terputus (Timeout).';
+  }
+  if (/Target page, context or browser has been closed|Browser has been closed/i.test(clean)) {
+    return 'Proses terhenti: Jendela atau tab Chrome ditutup saat bot sedang berjalan.';
+  }
+  if (/Timeout\s+\d+ms\s+exceeded/i.test(clean)) {
+    return 'Waktu tunggu habis (Timeout): Tombol atau kolom Facebook tidak muncul tepat waktu.';
+  }
+
+  return clean;
+}
+
+/**
  * Reusable Stacked Card Deck renderer used across Queue, Finished, History, and Group lists.
  */
 function renderStackedDeck({
@@ -1401,7 +1439,7 @@ function renderQueueBoard(qState) {
     const cardNode = document.querySelector(`.queue-card[data-card-id="${card.id}"]`);
     if (!cardNode) continue;
     const statusTextNode = cardNode.querySelector('.qcard-status-text');
-    if (statusTextNode) setTextIfChanged(statusTextNode, stripAnsi(card.stepLabel));
+    if (statusTextNode) setTextIfChanged(statusTextNode, formatStatusOrError(card.stepLabel));
     const fillNode = cardNode.querySelector('.progress-fill');
     if (fillNode) {
       const targetWidth = `${card.percent || 15}%`;
@@ -1594,18 +1632,28 @@ function buildKanbanCard(card) {
       ]),
       snippetBlock,
       progressSection,
-      el('div', { className: 'qcard-status-line' }, [
-        icon(
-          card.column === 'processing'
-            ? 'autorenew'
-            : card.outcome === 'done'
-              ? 'task_alt'
-              : card.outcome === 'failed'
-                ? 'error'
-                : 'schedule'
-        ),
-        el('span', { className: 'qcard-status-text', text: stripAnsi(card.stepLabel) }),
-      ]),
+      el(
+        'div',
+        {
+          className: 'qcard-status-line',
+          title:
+            card.outcome === 'failed' && stripAnsi(card.stepLabel) !== formatStatusOrError(card.stepLabel)
+              ? `Detail teknis:\n${stripAnsi(card.stepLabel)}`
+              : '',
+        },
+        [
+          icon(
+            card.column === 'processing'
+              ? 'autorenew'
+              : card.outcome === 'done'
+                ? 'task_alt'
+                : card.outcome === 'failed'
+                  ? 'error'
+                  : 'schedule'
+          ),
+          el('span', { className: 'qcard-status-text', text: formatStatusOrError(card.stepLabel) }),
+        ]
+      ),
       actions.length > 0 ? el('div', { className: 'qcard-actions' }, actions) : null,
     ]
   );
@@ -1796,10 +1844,16 @@ function renderSettingsAndHistory() {
       timeStyle: 'short',
     });
 
-    const cleanMsg = stripAnsi(h.message || '');
+    const rawCleanMsg = stripAnsi(h.message || '');
+    const friendlyMsg = formatStatusOrError(h.message || '');
+    const hasTechDetail = rawCleanMsg && rawCleanMsg !== friendlyMsg;
     const fullHeadline = `${h.targetName} — ${h.productTitle || ''}`;
-    const isLong = fullHeadline.length > 75 || cleanMsg.length > 95;
+    const isLong = fullHeadline.length > 75 || friendlyMsg.length > 95 || hasTechDetail;
     const isExp = state.expandedHistoryIds.has(h.id);
+    const displayedHistoryText =
+      isExp && hasTechDetail
+        ? `${timeStr} • ${friendlyMsg}\n\nLog teknis: ${rawCleanMsg}`
+        : `${timeStr} • ${friendlyMsg}`;
 
     return el('article', { className: `history-item ${stateClass}` }, [
       el('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:10px;' }, [
@@ -1814,7 +1868,7 @@ function renderSettingsAndHistory() {
       el('div', { className: 'qcard-snippet-wrap' }, [
         el('p', {
           className: `qcard-snippet-text ${isExp ? 'expanded' : 'clamped'}`,
-          text: `${timeStr} • ${cleanMsg}`,
+          text: displayedHistoryText,
         }),
         isLong
           ? el(
