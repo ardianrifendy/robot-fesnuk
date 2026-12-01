@@ -66,7 +66,7 @@
 
     <!-- Main Workspace -->
     <main class="main-workspace">
-      <div class="sidebar-reveal-bar hidden" id="sidebar-reveal-bar">
+      <div class="sidebar-reveal-bar is-hidden" id="sidebar-reveal-bar">
         <button type="button" class="btn btn-tonal btn-sm" id="btn-show-sidebar" aria-label="Tampilkan Sidebar">
           <span class="material-symbols-rounded" aria-hidden="true">left_panel_open</span>
           <span>Menu</span>
@@ -417,21 +417,23 @@
             </div>
           </div>
 
-          <!-- Active Wait / Cooling Break Banner -->
-          <div class="wait-banner hidden" id="board-wait-banner">
+          <!-- Floating Center-Bottom Wait / Cooling Break Pill Bar -->
+          <div class="wait-floating-bar is-hidden" id="board-wait-banner" role="status" aria-live="polite">
             <div class="wait-info">
-              <span class="material-symbols-rounded" aria-hidden="true">hourglass_top</span>
-              <div>
+              <div class="wait-icon-badge" aria-hidden="true">
+                <span class="material-symbols-rounded">hourglass_top</span>
+              </div>
+              <div class="wait-text-col">
                 <strong id="wait-banner-title">Menunggu jeda aman...</strong>
-                <span id="wait-banner-timer">00:00</span>
+                <span id="wait-banner-timer">Sisa waktu: 00:00</span>
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="wait-actions">
               <button type="button" class="btn btn-outlined btn-sm" id="btn-wait-edit-delay">
                 <span class="material-symbols-rounded" aria-hidden="true">timer</span>
                 Ubah Delay
               </button>
-              <button type="button" class="btn btn-tonal btn-sm" id="btn-skip-wait">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-skip-wait">
                 Lanjut Sekarang
                 <span class="material-symbols-rounded" aria-hidden="true">skip_next</span>
               </button>

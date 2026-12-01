@@ -37,7 +37,7 @@ const state = {
 
   // Product modal temp state
   editingPhotosKept: [],
-  lastColumnSignature: '',
+  colRenderKeys: { queued: '', processing: '', finished: '' },
 
   // Stacked Deck & Inline Long-Text Reveal states
   queueStacked: true,
@@ -424,7 +424,10 @@ function setSidebarCollapsed(collapsed) {
   const shell = document.querySelector('.app-shell');
   const revealBar = document.getElementById('sidebar-reveal-bar');
   if (shell) shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
-  if (revealBar) revealBar.classList.toggle('hidden', !state.sidebarCollapsed);
+  if (revealBar) {
+    revealBar.classList.remove('hidden');
+    revealBar.classList.toggle('is-hidden', !state.sidebarCollapsed);
+  }
 }
 function switchView(viewName) {
   state.activeView = viewName;
@@ -1155,6 +1158,12 @@ function renderMasterGroupsTable() {
 
 // ── 3-COLUMN KANBAN STAGE BOARD RENDERER (CARD-BY-CARD) ─────────────────
 
+function setTextIfChanged(node, text) {
+  if (!node) return;
+  const str = String(text ?? '');
+  if (node.textContent !== str) node.textContent = str;
+}
+
 function renderQueueBoard(qState) {
   state.queue = qState;
   if (!qState) return;
@@ -1167,21 +1176,24 @@ function renderQueueBoard(qState) {
   const rawProdTitle = qState.productTitle || 'Belum Ada Antrean Aktif';
   const titleHeading = document.getElementById('board-product-title');
   const titleToggleBtn = document.getElementById('btn-toggle-board-title');
-  titleHeading.textContent = rawProdTitle;
+  setTextIfChanged(titleHeading, rawProdTitle);
   titleHeading.classList.toggle('expanded', state.boardTitleExpanded);
 
   if (rawProdTitle.length > 58) {
     titleToggleBtn.classList.remove('hidden');
     titleToggleBtn.setAttribute('aria-expanded', String(state.boardTitleExpanded));
-    titleToggleBtn.firstElementChild.textContent = state.boardTitleExpanded
-      ? 'Sembunyikan'
-      : 'Lihat penuh';
+    setTextIfChanged(
+      titleToggleBtn.firstElementChild,
+      state.boardTitleExpanded ? 'Sembunyikan' : 'Lihat penuh'
+    );
   } else {
     titleToggleBtn.classList.add('hidden');
   }
 
-  document.getElementById('board-mode-chip').textContent =
-    qState.executionMode === 'autopost' ? 'Full Auto-Post' : 'Auto-Fill (Klik Manual)';
+  setTextIfChanged(
+    document.getElementById('board-mode-chip'),
+    qState.executionMode === 'autopost' ? 'Full Auto-Post' : 'Auto-Fill (Klik Manual)'
+  );
 
   const statusLabels = {
     idle: 'Kosong',
@@ -1192,8 +1204,8 @@ function renderQueueBoard(qState) {
     completed: 'Selesai Semua',
   };
   const statusChip = document.getElementById('board-status-chip');
-  statusChip.textContent = statusLabels[qState.status] || qState.status;
-  statusChip.className =
+  setTextIfChanged(statusChip, statusLabels[qState.status] || qState.status);
+  const nextStatusClass =
     qState.status === 'running'
       ? 'chip chip-periwinkle'
       : qState.status === 'completed'
@@ -1201,16 +1213,20 @@ function renderQueueBoard(qState) {
         : qState.status === 'paused'
           ? 'chip chip-peach'
           : 'chip';
+  if (statusChip.className !== nextStatusClass) statusChip.className = nextStatusClass;
 
-  document.getElementById('board-account-sub').textContent = qState.accountName
-    ? `Akun aktif: ${qState.accountName} • Total ${qState.counts.total} kartu target`
-    : 'Susun kartu dari Tahap 1–3 terlebih dahulu.';
+  setTextIfChanged(
+    document.getElementById('board-account-sub'),
+    qState.accountName
+      ? `Akun aktif: ${qState.accountName} • Total ${qState.counts.total} kartu target`
+      : 'Susun kartu dari Tahap 1–3 terlebih dahulu.'
+  );
 
-  document.getElementById('stat-queued').textContent = String(qState.counts.queued);
-  document.getElementById('stat-processing').textContent = String(qState.counts.processing);
-  document.getElementById('stat-done').textContent = String(qState.counts.done);
-  document.getElementById('stat-skipped').textContent = String(qState.counts.skipped);
-  document.getElementById('stat-failed').textContent = String(qState.counts.failed);
+  setTextIfChanged(document.getElementById('stat-queued'), qState.counts.queued);
+  setTextIfChanged(document.getElementById('stat-processing'), qState.counts.processing);
+  setTextIfChanged(document.getElementById('stat-done'), qState.counts.done);
+  setTextIfChanged(document.getElementById('stat-skipped'), qState.counts.skipped);
+  setTextIfChanged(document.getElementById('stat-failed'), qState.counts.failed);
 
   // Toolbar Buttons
   document
@@ -1221,46 +1237,48 @@ function renderQueueBoard(qState) {
   document.getElementById('btn-queue-stop').classList.toggle('hidden', !isRunning && !isPaused);
   document.getElementById('btn-queue-reconfigure').disabled = isRunning || isPaused;
 
-  // Wait / Cooling Break Banner
+  // Floating Center-Bottom Wait / Cooling Break Pill Bar (Zero document-flow layout shift!)
   const banner = document.getElementById('board-wait-banner');
   if (qState.waitBanner) {
-    banner.classList.remove('hidden');
-    document.getElementById('wait-banner-title').textContent = qState.waitBanner.label;
+    banner.classList.remove('is-hidden');
+    setTextIfChanged(document.getElementById('wait-banner-title'), qState.waitBanner.label);
     const mins = Math.floor(qState.waitBanner.remainingSec / 60);
     const secs = qState.waitBanner.remainingSec % 60;
-    document.getElementById('wait-banner-timer').textContent =
-      `Sisa waktu: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    setTextIfChanged(
+      document.getElementById('wait-banner-timer'),
+      `Sisa waktu: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+    );
   } else {
-    banner.classList.add('hidden');
+    banner.classList.add('is-hidden');
   }
 
-  // Trigger View Transition ONLY when a card changes column/outcome so 1-second timer updates stay light
-  const signature = qState.cards.map((c) => `${c.id}:${c.column}:${c.outcome}`).join('|');
-  const changedColumns = signature !== state.lastColumnSignature;
-  state.lastColumnSignature = signature;
+  const queuedCards = qState.cards.filter((c) => c.column === 'queued');
+  const processingCards = qState.cards.filter((c) => c.column === 'processing');
+  const finishedCards = qState.cards
+    .filter((c) => c.column === 'finished')
+    .slice()
+    .reverse();
 
-  const performDomUpdate = () => {
+  setTextIfChanged(document.getElementById('col-count-queued'), queuedCards.length);
+  setTextIfChanged(document.getElementById('col-count-processing'), processingCards.length);
+  setTextIfChanged(document.getElementById('col-count-finished'), finishedCards.length);
+
+  // Per-Column Structural Diff Keys: only rebuild a column when its card membership/stack/action state changes!
+  const queuedKey = `${state.queueStacked ? 1 : 0}|${queuedCards
+    .map((c) => `${c.id}:${c.previewText}`)
+    .join('~')}`;
+  const processingKey = `${isRunning ? 1 : 0}|${processingCards
+    .map((c) => `${c.id}:${c.awaitingManualPublish ? 1 : 0}`)
+    .join('~')}`;
+  const finishedKey = `${state.finishedStacked ? 1 : 0}|${finishedCards
+    .map((c) => `${c.id}:${c.outcome}:${c.postUrl || ''}`)
+    .join('~')}`;
+
+  if (queuedKey !== state.colRenderKeys.queued) {
+    state.colRenderKeys.queued = queuedKey;
     const colQueued = document.getElementById('col-body-queued');
-    const colProcessing = document.getElementById('col-body-processing');
-    const colFinished = document.getElementById('col-body-finished');
-
-    colQueued.replaceChildren();
-    colProcessing.replaceChildren();
-    colFinished.replaceChildren();
-
-    const queuedCards = qState.cards.filter((c) => c.column === 'queued');
-    const processingCards = qState.cards.filter((c) => c.column === 'processing');
-    const finishedCards = qState.cards
-      .filter((c) => c.column === 'finished')
-      .slice()
-      .reverse(); // most recently finished on top!
-
-    document.getElementById('col-count-queued').textContent = String(queuedCards.length);
-    document.getElementById('col-count-processing').textContent = String(processingCards.length);
-    document.getElementById('col-count-finished').textContent = String(finishedCards.length);
-
-    // Column 1: Antrean (Stacked Deck)
     const queueStackBtn = document.getElementById('btn-toggle-queue-stack');
+    colQueued.replaceChildren();
     if (queuedCards.length === 0) {
       if (queueStackBtn) queueStackBtn.classList.add('hidden');
       colQueued.classList.remove('is-stacked');
@@ -1285,8 +1303,12 @@ function renderQueueBoard(qState) {
         moreNoun: 'kartu',
       });
     }
+  }
 
-    // Column 2: Sedang Diproses
+  if (processingKey !== state.colRenderKeys.processing) {
+    state.colRenderKeys.processing = processingKey;
+    const colProcessing = document.getElementById('col-body-processing');
+    colProcessing.replaceChildren();
     if (processingCards.length === 0) {
       colProcessing.append(
         el('div', {
@@ -1297,9 +1319,13 @@ function renderQueueBoard(qState) {
     } else {
       processingCards.forEach((c) => colProcessing.append(buildKanbanCard(c)));
     }
+  }
 
-    // Column 3: Selesai / Hasil (Stacked Deck — matching Column 1!)
+  if (finishedKey !== state.colRenderKeys.finished) {
+    state.colRenderKeys.finished = finishedKey;
+    const colFinished = document.getElementById('col-body-finished');
     const finStackBtn = document.getElementById('btn-toggle-finished-stack');
+    colFinished.replaceChildren();
     if (finishedCards.length === 0) {
       if (finStackBtn) finStackBtn.classList.add('hidden');
       colFinished.classList.remove('is-stacked');
@@ -1334,24 +1360,29 @@ function renderQueueBoard(qState) {
         moreNoun: 'kartu hasil',
       });
     }
-  };
+  }
 
-  if (changedColumns && document.startViewTransition && state.activeView === 'wizard' && state.wizardStep === 4) {
-    document.startViewTransition(performDomUpdate);
-  } else {
-    performDomUpdate();
+  // In-Place Patching of dynamic step labels & progress bars (zero DOM node replacement on live ticks!)
+  for (const card of qState.cards) {
+    const cardNode = document.querySelector(`.queue-card[data-card-id="${card.id}"]`);
+    if (!cardNode) continue;
+    const statusTextNode = cardNode.querySelector('.qcard-status-text');
+    if (statusTextNode) setTextIfChanged(statusTextNode, card.stepLabel);
+    const fillNode = cardNode.querySelector('.progress-fill');
+    if (fillNode) {
+      const targetWidth = `${card.percent || 15}%`;
+      if (fillNode.style.width !== targetWidth) fillNode.style.width = targetWidth;
+    }
   }
 }
 
 function toggleQueueStackMode(forceValue) {
   state.queueStacked = typeof forceValue === 'boolean' ? forceValue : !state.queueStacked;
-  state.lastColumnSignature = '';
   if (state.queue) renderQueueBoard(state.queue);
 }
 
 function toggleFinishedStackMode(forceValue) {
   state.finishedStacked = typeof forceValue === 'boolean' ? forceValue : !state.finishedStacked;
-  state.lastColumnSignature = '';
   if (state.queue) renderQueueBoard(state.queue);
 }
 
@@ -1383,16 +1414,17 @@ function buildKanbanCard(card) {
         ])
       : null;
 
-  // Inline Reveal & Hide for long Spintax text (persisted across live 1-sec ticks)
+  // Inline Reveal & Hide for long Spintax text (toggles directly in-place without rebuilding column!)
   const fullText = card.previewText || '';
   const isTextLong = fullText.length > 80 || fullText.includes('\n');
   const isExpanded = state.expandedCardIds.has(card.id);
+  const textP = el('p', {
+    className: `qcard-snippet-text ${isExpanded ? 'expanded' : 'clamped'}`,
+    text: fullText,
+  });
 
   const snippetBlock = el('div', { className: 'qcard-snippet-wrap' }, [
-    el('p', {
-      className: `qcard-snippet-text ${isExpanded ? 'expanded' : 'clamped'}`,
-      text: fullText,
-    }),
+    textP,
     isTextLong
       ? el(
           'button',
@@ -1400,13 +1432,14 @@ function buildKanbanCard(card) {
             type: 'button',
             className: 'reveal-inline-btn',
             'aria-expanded': String(isExpanded),
-            onClick: () => {
-              if (state.expandedCardIds.has(card.id)) {
-                state.expandedCardIds.delete(card.id);
-              } else {
-                state.expandedCardIds.add(card.id);
-              }
-              if (state.queue) renderQueueBoard(state.queue);
+            onClick: (e) => {
+              const btn = e.currentTarget;
+              const nowExpanded = !state.expandedCardIds.has(card.id);
+              if (nowExpanded) state.expandedCardIds.add(card.id);
+              else state.expandedCardIds.delete(card.id);
+              textP.className = `qcard-snippet-text ${nowExpanded ? 'expanded' : 'clamped'}`;
+              btn.setAttribute('aria-expanded', String(nowExpanded));
+              btn.firstElementChild.textContent = nowExpanded ? 'Sembunyikan' : 'Lihat teks';
             },
           },
           [
@@ -1499,7 +1532,7 @@ function buildKanbanCard(card) {
     'article',
     {
       className: `queue-card ${stateClass}`,
-      style: `view-transition-name: q-${card.id}`,
+      'data-card-id': card.id,
     },
     [
       el('div', { className: 'qcard-top' }, [
@@ -1521,7 +1554,7 @@ function buildKanbanCard(card) {
                 ? 'error'
                 : 'schedule'
         ),
-        el('span', { text: card.stepLabel }),
+        el('span', { className: 'qcard-status-text', text: card.stepLabel }),
       ]),
       actions.length > 0 ? el('div', { className: 'qcard-actions' }, actions) : null,
     ]

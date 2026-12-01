@@ -69,6 +69,10 @@
   box-sizing: border-box;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -83,32 +87,14 @@ body {
   line-height: 1;
   vertical-align: middle;
   user-select: none;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
 }
 
 .hidden {
   display: none !important;
-}
-
-/* ── View Transitions for Card-by-Card Kanban Movement ─────────────────── */
-::view-transition {
-  pointer-events: none;
-}
-
-.queue-card {
-  view-transition-class: queue-card;
-}
-
-::view-transition-group(.queue-card) {
-  animation-duration: 0.36s;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
 }
 
 /* ── App Shell & Smooth Collapsible Navigation Sidebar ─────────────────── */
@@ -169,19 +155,21 @@ body {
 }
 
 .sidebar-reveal-bar {
-  margin-bottom: 14px;
-  animation: fadeSlideIn 0.26s cubic-bezier(0.2, 0, 0, 1);
+  position: fixed;
+  top: 28px;
+  left: 24px;
+  z-index: 800;
+  margin: 0;
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.2, 0, 0, 1), visibility 0.22s;
 }
 
-@keyframes fadeSlideIn {
-  from {
-    opacity: 0;
-    transform: translateX(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
+.sidebar-reveal-bar.is-hidden {
+  opacity: 0;
+  transform: translateX(-14px);
+  pointer-events: none;
+  visibility: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -297,7 +285,7 @@ body {
 
 /* ── Main Content & Views ──────────────────────────────────────────────── */
 .main-workspace {
-  padding: 28px 34px 48px;
+  padding: 28px 34px 96px;
   width: 100%;
   min-width: 0;
 }
@@ -317,6 +305,11 @@ body {
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 22px;
+  transition: padding-inline-start 0.36s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.app-shell.sidebar-collapsed .page-header {
+  padding-inline-start: 98px;
 }
 
 .page-header h1 {
@@ -1188,13 +1181,13 @@ input[type="radio"]:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px 18px;
   margin-bottom: 16px;
   padding: 18px 22px;
 }
 
 .board-meta {
-  flex: 1 1 320px;
+  flex: 1 1 360px;
   min-width: 0;
 }
 
@@ -1202,26 +1195,37 @@ input[type="radio"]:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.board-title-row:has(h2.expanded) {
   flex-wrap: wrap;
 }
 
 .board-title-row h2 {
   margin: 0;
   font-size: 1.12rem;
-  max-width: 520px;
+  flex: 0 1 auto;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.board-title-row .chip,
+.board-title-row .reveal-inline-btn {
+  flex-shrink: 0;
+}
+
 .board-title-row h2.expanded {
-  max-width: 100%;
+  flex: 1 1 100%;
   white-space: normal;
   word-break: break-word;
 }
 
 .board-sub {
-  margin: 3px 0 0;
+  margin: 4px 0 0;
   font-size: 0.83rem;
   color: var(--text-muted);
 }
@@ -1230,13 +1234,14 @@ input[type="radio"]:focus-visible {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .stat-pill {
   padding: 7px 14px;
   border-radius: 14px;
   text-align: center;
-  min-width: 72px;
+  min-width: 74px;
 }
 
 .stat-val {
@@ -1244,6 +1249,7 @@ input[type="radio"]:focus-visible {
   font-size: 1.1rem;
   font-weight: 700;
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-lbl {
@@ -1277,10 +1283,13 @@ input[type="radio"]:focus-visible {
 }
 
 .board-buttons {
+  flex: 1 1 100%;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
 }
 
 /* ── Inline Delay Controls (Step 3 & Execution Board) ──────────────────── */
@@ -1326,33 +1335,95 @@ input[type="radio"]:focus-visible {
   align-items: end;
 }
 
-.wait-banner {
-  background: var(--md-peach-bg);
-  border: 1px solid var(--md-peach-border);
+/* ── Floating Center-Bottom Wait / Cooling Break Pill Bar ──────────────── */
+.wait-floating-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%) translateY(0) scale(1);
+  z-index: 920;
+  width: max-content;
+  max-width: min(94vw, 760px);
+  background: rgba(255, 247, 230, 0.96);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid var(--md-peach-border);
   color: var(--md-peach-text);
-  border-radius: var(--radius-lg);
-  padding: 12px 18px;
-  margin-bottom: 16px;
+  border-radius: var(--radius-pill);
+  padding: 10px 14px 10px 16px;
+  box-shadow: 0 14px 36px rgba(43, 48, 60, 0.16), 0 2px 8px rgba(43, 48, 60, 0.08);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.2, 0, 0, 1),
+    visibility 0.22s;
+}
+
+.wait-floating-bar.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(18px) scale(0.97);
+}
+
+.wait-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fde6b6;
+  color: var(--md-peach-text);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
 }
 
 .wait-info {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
+  min-width: 0;
+}
+
+.wait-text-col {
+  min-width: 0;
 }
 
 .wait-info strong {
   display: block;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(46vw, 400px);
 }
 
 #wait-banner-timer {
   font-weight: 700;
-  font-size: 0.84rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.wait-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 680px) {
+  .wait-floating-bar {
+    border-radius: 20px;
+    flex-wrap: wrap;
+    width: calc(100vw - 28px);
+    padding: 12px 14px;
+  }
+  .wait-info strong {
+    max-width: 72vw;
+  }
 }
 
 .kanban-board {
@@ -1371,6 +1442,7 @@ input[type="radio"]:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  contain: layout style;
 }
 
 .col-processing {
