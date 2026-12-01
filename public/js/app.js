@@ -353,31 +353,37 @@ function formatStatusOrError(rawStr) {
   if (!clean) return '';
 
   if (/Terbitkan\$\|\^Publikasikan|publishMarketplaceBtn/i.test(clean) && /Timeout/i.test(clean)) {
-    return 'Gagal kirim di form Jual-Beli grup: Tombol "Terbitkan/Posting" masih terkunci karena kolom wajib form grup (seperti Apa yang Anda jual / Kategori) belum lengkap.';
+    return 'Form Jual-Beli belum lengkap / terkunci.';
   }
   if (/\^Posting\$\|\^Post\$\|\^Kirim\$|postGroupBtn/i.test(clean) && /Timeout/i.test(clean)) {
-    return 'Gagal kirim diskusi grup: Tombol "Posting" tidak aktif atau ditahan aturan grup.';
+    return 'Tombol Posting grup terkunci.';
   }
   if (/getByRole\('dialog'\)/i.test(clean) && /Timeout/i.test(clean)) {
-    return 'Gagal membuka form posting: Pop-up postingan grup tidak muncul (koneksi lambat atau dibatasi admin).';
+    return 'Pop-up postingan gagal terbuka.';
   }
   if (/textbox|data-lexical-editor/i.test(clean) && /Timeout/i.test(clean)) {
-    return 'Gagal menulis caption: Kolom ketik postingan tidak ditemukan di dalam pop-up grup.';
+    return 'Kolom teks grup tidak muncul.';
   }
   if (/input\[type=["']?file["']?\]/i.test(clean) && /Timeout/i.test(clean)) {
-    return 'Gagal unggah foto: Input unggah gambar tidak ditemukan pada halaman ini.';
+    return 'Kolom upload foto tidak ditemukan.';
   }
   if (/combobox|menuitemradio|getByRole\('option'/i.test(clean) && /Timeout/i.test(clean)) {
-    return 'Gagal memilih opsi Kondisi/Kategori: Daftar pilihan dropdown Facebook tidak muncul.';
+    return 'Pilihan kategori/kondisi gagal dimuat.';
   }
   if (/page\.goto.*Timeout|ERR_TIMED_OUT|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_CONNECTION/i.test(clean)) {
-    return 'Gagal membuka halaman Facebook: Koneksi internet lambat atau terputus (Timeout).';
+    return 'Koneksi lambat / halaman gagal dimuat.';
   }
   if (/Target page, context or browser has been closed|Browser has been closed/i.test(clean)) {
-    return 'Proses terhenti: Jendela atau tab Chrome ditutup saat bot sedang berjalan.';
+    return 'Tab / jendela Chrome tertutup.';
   }
   if (/Timeout\s+\d+ms\s+exceeded/i.test(clean)) {
-    return 'Waktu tunggu habis (Timeout): Tombol atau kolom Facebook tidak muncul tepat waktu.';
+    return 'Waktu tunggu habis (Timeout).';
+  }
+  if (/mungkin diskusi ditutup admin/i.test(clean)) {
+    return 'Diskusi dikunci admin grup.';
+  }
+  if (/belum bergabung/i.test(clean)) {
+    return 'Belum bergabung ke grup ini.';
   }
 
   return clean;
