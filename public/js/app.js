@@ -1191,31 +1191,6 @@ function renderQueueBoard(qState) {
   }
 
   setTextIfChanged(
-    document.getElementById('board-mode-chip'),
-    qState.executionMode === 'autopost' ? 'Full Auto-Post' : 'Auto-Fill (Klik Manual)'
-  );
-
-  const statusLabels = {
-    idle: 'Kosong',
-    ready: 'Siap Dijalankan',
-    running: 'Sedang Berjalan',
-    paused: 'Dijeda',
-    stopped: 'Dihentikan',
-    completed: 'Selesai Semua',
-  };
-  const statusChip = document.getElementById('board-status-chip');
-  setTextIfChanged(statusChip, statusLabels[qState.status] || qState.status);
-  const nextStatusClass =
-    qState.status === 'running'
-      ? 'chip chip-periwinkle'
-      : qState.status === 'completed'
-        ? 'chip chip-mint'
-        : qState.status === 'paused'
-          ? 'chip chip-peach'
-          : 'chip';
-  if (statusChip.className !== nextStatusClass) statusChip.className = nextStatusClass;
-
-  setTextIfChanged(
     document.getElementById('board-account-sub'),
     qState.accountName
       ? `Akun aktif: ${qState.accountName} • Total ${qState.counts.total} kartu target`
@@ -1320,22 +1295,36 @@ function renderQueueBoard(qState) {
     } else if (queuedCards.length > 0) {
       const nextCard = queuedCards[0];
       colProcessing.append(
-        el('div', { className: 'process-standby-card' }, [
-          el('div', { className: 'process-standby-eyebrow' }, [
-            icon(isPaused ? 'pause_circle' : isRunning ? 'hourglass_top' : 'play_circle'),
+        el('article', { className: 'process-standby-card' }, [
+          el('div', { className: 'qcard-top' }, [
+            el('div', {}, [
+              el('div', { className: 'process-standby-eyebrow' }, [
+                icon(isPaused ? 'pause_circle' : isRunning ? 'hourglass_top' : 'play_circle'),
+                el('span', {
+                  text: isPaused
+                    ? 'Antrean Dijeda'
+                    : isRunning
+                      ? `Giliran Berikutnya • #${String(nextCard.order).padStart(2, '0')}`
+                      : `Siap Diproses • #${String(nextCard.order).padStart(2, '0')}`,
+                }),
+              ]),
+              el('div', {
+                className: 'qcard-name',
+                style: 'margin-top:4px;',
+                text: nextCard.targetName,
+              }),
+            ]),
             el('span', {
-              id: 'proc-standby-eyebrow-text',
-              text: isPaused
-                ? 'Antrean Dijeda Sementara'
-                : isRunning
-                  ? 'Transisi ke Target Berikutnya'
-                  : 'Siap Memulai Eksekusi',
+              className: nextCard.type === 'marketplace' ? 'chip chip-periwinkle' : 'chip chip-lavender',
+              text: nextCard.type === 'marketplace' ? 'Marketplace' : 'Grup FB',
             }),
           ]),
-          el('div', {
-            className: 'qcard-name',
-            text: `#${String(nextCard.order).padStart(2, '0')} • ${nextCard.targetName}`,
-          }),
+          el('div', { className: 'qcard-snippet-wrap' }, [
+            el('p', {
+              className: 'qcard-snippet-text expanded',
+              text: nextCard.previewText || '',
+            }),
+          ]),
           el('div', { className: 'qcard-status-line' }, [
             icon('schedule'),
             el('span', {
@@ -1347,59 +1336,17 @@ function renderQueueBoard(qState) {
       );
     } else {
       colProcessing.append(
-        el('div', { className: 'process-standby-card' }, [
-          el('div', { className: 'process-standby-eyebrow' }, [
-            icon(finishedCards.length > 0 ? 'verified' : 'view_kanban'),
-            el('span', {
-              text: finishedCards.length > 0 ? 'Kloter Selesai Diproses' : 'Mesin Otomasi Siaga',
-            }),
-          ]),
-          el('div', {
-            className: 'qcard-name',
+        el('div', { className: 'empty-col-placeholder' }, [
+          icon(finishedCards.length > 0 ? 'verified' : 'hourglass_empty'),
+          el('span', {
             text:
               finishedCards.length > 0
-                ? `Seluruh ${finishedCards.length} kartu target dalam kloter ini sudah selesai.`
-                : 'Susun kartu dari Tahap 1–3 untuk mulai memposting.',
+                ? `Seluruh ${finishedCards.length} kartu target dalam kloter ini telah selesai diproses.`
+                : 'Belum ada kartu yang sedang diproses.',
           }),
         ])
       );
     }
-
-    // Companion Live Telemetry & Batch Progress Panel (fills lower space cleanly so Column 2 is never empty!)
-    const stepDefs = [
-      { idx: 1, label: '1. Buka halaman & cek akses target' },
-      { idx: 2, label: '2. Tulis variasi Spintax & detail produk' },
-      { idx: 3, label: '3. Unggah foto katalog produk' },
-      { idx: 4, label: '4. Kirim & verifikasi postingan' },
-    ];
-
-    colProcessing.append(
-      el('div', { className: 'process-telemetry-card' }, [
-        el('div', {}, [
-          el('div', { className: 'telemetry-title', text: 'Tahapan Otomasi Browser' }),
-          el(
-            'div',
-            { className: 'telemetry-steps' },
-            stepDefs.map((s) =>
-              el('div', { className: 'telemetry-step', 'data-proc-step': String(s.idx) }, [
-                icon('radio_button_unchecked'),
-                el('span', { text: s.label }),
-              ])
-            )
-          ),
-        ]),
-        el('div', { className: 'telemetry-batch-box' }, [
-          el('div', { className: 'telemetry-batch-row' }, [
-            el('span', { text: 'Progres Kloter' }),
-            el('span', { id: 'proc-batch-pct-label', text: '0 / 0 selesai (0%)' }),
-          ]),
-          el('div', { className: 'progress-track' }, [
-            el('div', { className: 'progress-fill', id: 'proc-batch-fill', style: 'width: 0%' }),
-          ]),
-          el('div', { className: 'telemetry-sub-meta', id: 'proc-batch-sub', text: 'Menunggu eksekusi...' }),
-        ]),
-      ])
-    );
   }
 
   if (finishedKey !== state.colRenderKeys.finished) {
@@ -1461,7 +1408,7 @@ function renderQueueBoard(qState) {
     }
   }
 
-  // Patch Column 2 Standby & Telemetry Panel in-place
+  // Patch Column 2 Standby status line in-place
   const standbyStatusEl = document.getElementById('proc-standby-status');
   if (standbyStatusEl) {
     const standbyMsg = qState.waitBanner
@@ -1473,50 +1420,6 @@ function renderQueueBoard(qState) {
           : 'Siap dijalankan kapan saja.';
     setTextIfChanged(standbyStatusEl, standbyMsg);
   }
-
-  const activePct = processingCards[0]?.percent || 0;
-  const thresholds = [
-    { idx: 1, activeAt: 1, doneAt: 30 },
-    { idx: 2, activeAt: 30, doneAt: 65 },
-    { idx: 3, activeAt: 65, doneAt: 85 },
-    { idx: 4, activeAt: 85, doneAt: 100 },
-  ];
-  for (const t of thresholds) {
-    const stepEl = document.querySelector(`[data-proc-step="${t.idx}"]`);
-    if (!stepEl) continue;
-    const isDone = activePct >= t.doneAt;
-    const isAct = !isDone && activePct >= t.activeAt;
-    stepEl.classList.toggle('is-done', isDone);
-    stepEl.classList.toggle('is-active', isAct);
-    const ic = stepEl.querySelector('.material-symbols-rounded');
-    if (ic) {
-      setTextIfChanged(
-        ic,
-        isDone ? 'check_circle' : isAct ? 'pending' : 'radio_button_unchecked'
-      );
-    }
-  }
-
-  const totalCount = qState.counts.total || 0;
-  const finishedCount = finishedCards.length;
-  const batchPct = totalCount > 0 ? Math.round((finishedCount / totalCount) * 100) : 0;
-  setTextIfChanged(
-    document.getElementById('proc-batch-pct-label'),
-    `${finishedCount} / ${totalCount} selesai (${batchPct}%)`
-  );
-  const batchFillEl = document.getElementById('proc-batch-fill');
-  if (batchFillEl && batchFillEl.style.width !== `${batchPct}%`) {
-    batchFillEl.style.width = `${batchPct}%`;
-  }
-  const nextQueued = queuedCards[0];
-  setTextIfChanged(
-    document.getElementById('proc-batch-sub'),
-    nextQueued
-      ? `Berikutnya: #${String(nextQueued.order).padStart(2, '0')} • ${nextQueued.targetName}`
-      : totalCount > 0
-        ? `Berhasil: ${qState.counts.done} • Skip: ${qState.counts.skipped} • Gagal: ${qState.counts.failed}`
-        : 'Belum ada target dalam kloter.'
-  );
 }
 
 function toggleQueueStackMode(forceValue) {
@@ -1557,10 +1460,11 @@ function buildKanbanCard(card) {
         ])
       : null;
 
-  // Inline Reveal & Hide for long Spintax text (toggles directly in-place without rebuilding column!)
+  // Inline Reveal & Hide for long Spintax text (Column 2 always reveals full text automatically!)
   const fullText = card.previewText || '';
-  const isTextLong = fullText.length > 80 || fullText.includes('\n');
-  const isExpanded = state.expandedCardIds.has(card.id);
+  const isProcessingCard = card.column === 'processing';
+  const isTextLong = !isProcessingCard && (fullText.length > 80 || fullText.includes('\n'));
+  const isExpanded = isProcessingCard || state.expandedCardIds.has(card.id);
   const textP = el('p', {
     className: `qcard-snippet-text ${isExpanded ? 'expanded' : 'clamped'}`,
     text: fullText,
