@@ -12,7 +12,7 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Left Navigation Rail / Sidebar (Material Design 3) -->
+    <!-- Left Navigation Drawer / Sidebar (Material Design 3 Spacious) -->
     <aside class="nav-sidebar" id="app-sidebar">
       <div class="brand-box">
         <div class="brand-logo" aria-hidden="true">
@@ -22,36 +22,36 @@
           <div class="brand-title">FB Poster Studio</div>
           <div class="brand-sub">V4 • Marketplace &amp; Grup</div>
         </div>
-        <button type="button" class="icon-btn sidebar-hide-btn" id="btn-hide-sidebar" title="Sembunyikan Sidebar" aria-label="Sembunyikan Sidebar">
-          <span class="material-symbols-rounded" aria-hidden="true">left_panel_close</span>
-        </button>
       </div>
 
-      <nav class="nav-list" aria-label="Menu Utama">
-        <button type="button" class="nav-item active" data-view="wizard">
-          <span class="material-symbols-rounded" aria-hidden="true">view_kanban</span>
-          <span>Mulai Posting</span>
-          <span class="nav-badge hidden" id="nav-running-badge">Aktif</span>
-        </button>
-        <button type="button" class="nav-item" data-view="catalog">
-          <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
-          <span>Katalog Produk</span>
-          <span class="nav-count" id="nav-product-count">0</span>
-        </button>
-        <button type="button" class="nav-item" data-view="groups">
-          <span class="material-symbols-rounded" aria-hidden="true">groups</span>
-          <span>Manajemen Grup</span>
-          <span class="nav-count" id="nav-group-count">0</span>
-        </button>
-        <button type="button" class="nav-item" data-view="accounts">
-          <span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span>
-          <span>Akun Facebook</span>
-        </button>
-        <button type="button" class="nav-item" data-view="settings">
-          <span class="material-symbols-rounded" aria-hidden="true">history_edu</span>
-          <span>Riwayat &amp; Setelan</span>
-        </button>
-      </nav>
+      <div class="nav-group">
+        <div class="nav-eyebrow">Navigasi Utama</div>
+        <nav class="nav-list" aria-label="Menu Utama">
+          <button type="button" class="nav-item active" data-view="wizard">
+            <span class="material-symbols-rounded" aria-hidden="true">view_kanban</span>
+            <span>Mulai Posting</span>
+            <span class="nav-badge hidden" id="nav-running-badge">Aktif</span>
+          </button>
+          <button type="button" class="nav-item" data-view="catalog">
+            <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
+            <span>Katalog Produk</span>
+            <span class="nav-count" id="nav-product-count">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="groups">
+            <span class="material-symbols-rounded" aria-hidden="true">groups</span>
+            <span>Manajemen Grup</span>
+            <span class="nav-count" id="nav-group-count">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="accounts">
+            <span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span>
+            <span>Akun Facebook</span>
+          </button>
+          <button type="button" class="nav-item" data-view="settings">
+            <span class="material-symbols-rounded" aria-hidden="true">history_edu</span>
+            <span>Riwayat &amp; Setelan</span>
+          </button>
+        </nav>
+      </div>
 
       <div class="sidebar-footer">
         <div class="safety-pill">
@@ -61,6 +61,10 @@
             <small id="sidebar-delay-label">Jeda aman 55–110 dtk</small>
           </div>
         </div>
+        <button type="button" class="sidebar-collapse-btn" id="btn-hide-sidebar" aria-label="Sembunyikan Sidebar">
+          <span class="material-symbols-rounded" aria-hidden="true">left_panel_close</span>
+          <span>Sembunyikan Sidebar</span>
+        </button>
       </div>
     </aside>
 
