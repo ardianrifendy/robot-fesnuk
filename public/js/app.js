@@ -273,6 +273,7 @@ function setupCategoryCombobox() {
             onPointerdown: (e) => {
               e.preventDefault();
               input.value = cat;
+              input.dispatchEvent(new Event('input'));
               menu.classList.add('hidden');
             },
           },
@@ -805,6 +806,16 @@ function renderCatalogAndWizardProducts() {
         [icon('send'), 'Pakai Posting']
       ),
       el('div', { style: 'display:flex;gap:6px;' }, [
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-tonal btn-sm',
+            title: 'Duplikat sebagai produk baru dengan template yang sama',
+            onClick: () => openProductModal({ ...prod, id: '', photos: [], title: `${prod.title}` }),
+          },
+          [icon('content_copy')]
+        ),
         el(
           'button',
           {
@@ -1771,13 +1782,360 @@ function renderSettingsAndHistory() {
   });
 }
 
-// ── Product Create/Edit Modal Logic ─────────────────────────────────────
+// ── Product Create/Edit Modal + Templates + Smart Spintax Logic ─────────
+
+const BUILTIN_PRODUCT_TEMPLATES = [
+  {
+    id: 'tpl_gadget_bnib',
+    name: 'HP / Gadget Baru (BNIB)',
+    values: {
+      condition: 'new',
+      category: 'Handphone & Aksesoris',
+      meetupPublic: true,
+      description: `{Ready|Bismillah dijual|Ready stok} {judul}
+Kondisi: {Baru Segel Resmi (BNIB)|100% Baru Brand New In Box|Baru Segel Original}
+Harga: {harga} ({Nego tipis sopan|Nego bensin halus|Siap nego tipis})
+
+• {Barang dijamin original & segel utuh|Segel resmi belum dibuka, siap garansi}
+• {Bisa cek unit langsung saat ketemuan sampai cocok|Siap cek sepuasnya pas COD}
+• {COD area|Lokasi ketemuan sekitar} {lokasi}
+
+{Minat serius langsung inbox / WA|Fast respon chat FB atau WA}:`,
+    },
+  },
+  {
+    id: 'tpl_gadget_second',
+    name: 'Gadget Bekas / Like New',
+    values: {
+      condition: 'used_like_new',
+      category: 'Handphone & Aksesoris',
+      meetupPublic: true,
+      description: `{Dijual|Ready unit pilihan|Permisi numpang lapak,} {judul}
+Harga: {harga} ({Nego tipis sopan|Nego halus setelah cek|Bisa nego tipis})
+
+• Kondisi {mulus terawat siap pakai|fisik cakep, semua fungsi normal 100%}
+• {Bebas kendala, siap cek sepuasnya saat COD|Semua fitur aman lancar tanpa minus berarti}
+• {Utamakan COD area|Siap ketemuan sekitar} {lokasi}
+
+{Minat serius langsung inbox / WA|Tanya detail atau janji COD silakan hubungi}:`,
+    },
+  },
+  {
+    id: 'tpl_elektronik_umum',
+    name: 'Barang Umum / Elektronik',
+    values: {
+      condition: 'used_good',
+      category: 'Elektronik & Komputer',
+      meetupPublic: true,
+      description: `{Halo kak, dijual|Permisi admin, mau jual|Ready} {judul}
+Kondisi: {kondisi} • Harga: {harga}
+
+• {Barang terawat & sesuai foto asli|Kondisi aman normal siap pakai}
+• {Bisa cek langsung di tempat / COD sekitar|Lokasi COD area} {lokasi}
+• {Nego tipis buat yang serius|Siapa cepat dia dapat}
+
+{Silakan inbox atau hubungi WA|Minat serius langsung chat / WA}:`,
+    },
+  },
+  {
+    id: 'tpl_jual_cepat',
+    name: 'Jual Cepat / BU',
+    values: {
+      condition: '',
+      category: '',
+      meetupPublic: true,
+      description: `{Jual cepat|Lepas cepat|Dijual pemakaian pribadi} {judul}
+Harga cuma {harga} ({nego tipis di tempat|siapa cepat dia dapat})!
+
+• {Kondisi aman normal tinggal pakai|Silakan cek langsung sepuasnya saat ketemuan}
+• {Utamakan COD sekitar|Lokasi ketemuan area} {lokasi}
+
+{Langsung inbox atau WA buat janji ketemuan|Serius langsung hubungi}:`,
+    },
+  },
+];
+
+function loadCustomProductTemplates() {
+  try {
+    const raw = window.localStorage.getItem('fb_studio_product_templates');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomProductTemplates(list) {
+  window.localStorage.setItem('fb_studio_product_templates', JSON.stringify(list));
+}
+
+function extractPhoneFromText(text) {
+  if (!text) return '';
+  const match = String(text).match(/(?:\+62|62|0)8\d[\d\s-]{7,14}/);
+  return match ? match[0].trim() : '';
+}
+
+function expandSpintaxClient(text) {
+  if (!text) return '';
+  let result = String(text);
+  const pattern = /\{([^{}|]*\|[^{}]*)\}/g;
+  let safety = 0;
+  while (pattern.test(result) && safety < 40) {
+    safety += 1;
+    result = result.replace(pattern, (_m, group) => {
+      const opts = group.split('|');
+      return opts[Math.floor(Math.random() * opts.length)];
+    });
+  }
+  return result;
+}
+
+function estimateCombosClient(text) {
+  if (!text) return 1;
+  let work = String(text);
+  const pattern = /\{([^{}|]*\|[^{}]*)\}/g;
+  let safety = 0;
+  while (pattern.test(work) && safety < 40) {
+    safety += 1;
+    work = work.replace(pattern, (_m, group) => {
+      const opts = group.split('|');
+      let sum = 0;
+      for (const opt of opts) {
+        const sub = [...opt.matchAll(/<<(\d+)>>/g)].map((x) => Number(x[1]));
+        sum += sub.reduce((a, b) => a * b, 1);
+      }
+      return `<<${Math.min(sum, 999999)}>>`;
+    });
+  }
+  const top = [...work.matchAll(/<<(\d+)>>/g)].map((x) => Number(x[1]));
+  return Math.min(999999, top.reduce((a, b) => a * b, 1));
+}
+
+function updateModalSpintaxLivePreview() {
+  const rawTitle = document.getElementById('prod-title')?.value || '';
+  const rawDesc = document.getElementById('prod-description')?.value || '';
+  const rawPrice = document.getElementById('prod-price')?.value || '0';
+  const rawLoc = document.getElementById('prod-location')?.value || 'Kota Anda';
+  const condKey = document.getElementById('prod-condition')?.value || 'new';
+  const catVal = document.getElementById('prod-category')?.value || '';
+
+  const totalCombos = Math.min(
+    999999,
+    estimateCombosClient(rawTitle) * estimateCombosClient(rawDesc)
+  );
+  const comboChip = document.getElementById('prod-modal-combo-chip');
+  if (comboChip) {
+    comboChip.textContent = `${totalCombos.toLocaleString('id-ID')} variasi unik`;
+  }
+
+  const box = document.getElementById('prod-modal-spintax-box');
+  if (!box || box.classList.contains('hidden')) return;
+
+  const priceFmt = formatRupiah(rawPrice);
+  const condLbl = CONDITION_LABELS[condKey] || 'Baru';
+  const replaceVars = (str, resolvedTitle = '') =>
+    String(str).replace(/\{([a-zA-Z_]+)\}/g, (full, k) => {
+      const key = k.toLowerCase();
+      if (key === 'judul' || key === 'nama') return resolvedTitle;
+      if (key === 'harga') return priceFmt;
+      if (key === 'lokasi') return rawLoc;
+      if (key === 'kondisi') return condLbl;
+      if (key === 'kategori') return catVal;
+      return full;
+    });
+
+  const sampleTitle = expandSpintaxClient(replaceVars(rawTitle, '')).trim() || '(Judul belum diisi)';
+  const sampleDesc = expandSpintaxClient(replaceVars(rawDesc, sampleTitle)).trim() || '(Deskripsi belum diisi)';
+
+  document.getElementById('prod-modal-preview-title').textContent = sampleTitle;
+  document.getElementById('prod-modal-preview-body').textContent = sampleDesc;
+}
+
+function applyProductTemplateToModal(tpl) {
+  const v = tpl.values || {};
+  const descEl = document.getElementById('prod-description');
+  const existingPhone =
+    extractPhoneFromText(descEl.value) || window.localStorage.getItem('fb_studio_last_wa') || '';
+
+  if (v.condition) document.getElementById('prod-condition').value = v.condition;
+  if (v.category) document.getElementById('prod-category').value = v.category;
+  if (v.location) document.getElementById('prod-location').value = v.location;
+  if (v.crosspostKeywords) document.getElementById('prod-keywords').value = v.crosspostKeywords;
+
+  if (typeof v.meetupPublic === 'boolean') {
+    document.getElementById('prod-meetup-public').checked = v.meetupPublic;
+  }
+  if (typeof v.meetupDoorPickup === 'boolean') {
+    document.getElementById('prod-meetup-pickup').checked = v.meetupDoorPickup;
+  }
+  if (typeof v.meetupDoorDropoff === 'boolean') {
+    document.getElementById('prod-meetup-dropoff').checked = v.meetupDoorDropoff;
+  }
+  if (typeof v.hideFromFriends === 'boolean') {
+    document.getElementById('prod-hide-friends').checked = v.hideFromFriends;
+  }
+
+  if (v.description) {
+    let nextDesc = v.description;
+    if (existingPhone && !extractPhoneFromText(nextDesc)) {
+      nextDesc = nextDesc.trimEnd().endsWith(':')
+        ? `${nextDesc.trimEnd()} ${existingPhone}`
+        : `${nextDesc}\nWA: ${existingPhone}`;
+    }
+    descEl.value = nextDesc;
+  }
+
+  updateModalSpintaxLivePreview();
+  showToast(`Template "${tpl.name}" diterapkan!`);
+}
+
+function renderProductTemplatesBar() {
+  const row = document.getElementById('product-templates-row');
+  if (!row) return;
+  row.replaceChildren();
+
+  const customs = loadCustomProductTemplates();
+  const all = [
+    ...BUILTIN_PRODUCT_TEMPLATES.map((t) => ({ ...t, builtin: true })),
+    ...customs.map((t) => ({ ...t, builtin: false })),
+  ];
+
+  for (const tpl of all) {
+    const applyBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'preset-pill-btn',
+        onClick: () => applyProductTemplateToModal(tpl),
+      },
+      [icon(tpl.builtin ? 'description' : 'bookmark'), tpl.name]
+    );
+
+    const delBtn = !tpl.builtin
+      ? el(
+          'button',
+          {
+            type: 'button',
+            className: 'preset-pill-del',
+            title: 'Hapus template kustom ini',
+            onClick: () => {
+              const next = loadCustomProductTemplates().filter((c) => c.id !== tpl.id);
+              saveCustomProductTemplates(next);
+              renderProductTemplatesBar();
+              showToast('Template produk kustom dihapus.');
+            },
+          },
+          ['✕']
+        )
+      : null;
+
+    row.append(el('div', { className: 'preset-pill-wrap' }, [applyBtn, delBtn]));
+  }
+}
+
+function autoSpintaxTitle() {
+  const titleEl = document.getElementById('prod-title');
+  let raw = titleEl.value.trim();
+  if (!raw) {
+    showToast('Ketik nama produk terlebih dahulu di kolom Judul.', true);
+    titleEl.focus();
+    return;
+  }
+  if (/\{[^{}|]+\|[^{}]+\}/.test(raw)) {
+    showToast('Judul sudah memiliki variasi Spintax!');
+    return;
+  }
+
+  let out = raw
+    .replace(/\bNew\s+BNIB\s+Brand\s+New\s+In\s+Box\b/gi, '{New BNIB|Baru Segel Resmi|Brand New In Box}')
+    .replace(/\bBNIB\s+Brand\s+New\s+In\s+Box\b/gi, '{BNIB Segel|Brand New In Box|Baru Segel}')
+    .replace(/\bNew\s+BNIB\b/gi, '{New BNIB|Baru Segel|Brand New In Box}')
+    .replace(/\bBNIB\b/gi, '{BNIB|Baru Segel|Brand New}')
+    .replace(/\bLike\s+New\b/gi, '{Like New|Mulus Istimewa|Seperti Baru}')
+    .replace(/\bFullset\b/gi, '{Fullset Ori|Fullset Lengkap}')
+    .replace(/\bGaransi\s+(On|Aktif|Resmi)\b/gi, '{Garansi On|Garansi Aktif}');
+
+  const loc = document.getElementById('prod-location').value.trim();
+  if (!/^\{/.test(out)) {
+    out = `{Ready|Dijual|} ${out}`.replace(/\s{2,}/g, ' ').trim();
+  }
+  if (loc && !out.toLowerCase().includes(loc.toLowerCase())) {
+    out = `${out} {COD ${loc}|Area ${loc}}`;
+  } else if (estimateCombosClient(out) < 4) {
+    out = `${out} {Original|Siap COD}`;
+  }
+
+  titleEl.value = out;
+  updateModalSpintaxLivePreview();
+  showToast(`Judul diubah menjadi ${estimateCombosClient(out)} variasi Spintax!`);
+}
+
+function autoSpintaxDescription() {
+  const descEl = document.getElementById('prod-description');
+  const raw = descEl.value.trim();
+
+  if (!raw) {
+    const cond = document.getElementById('prod-condition').value;
+    const fallback =
+      cond === 'new' ? BUILTIN_PRODUCT_TEMPLATES[0] : BUILTIN_PRODUCT_TEMPLATES[1];
+    applyProductTemplateToModal(fallback);
+    return;
+  }
+
+  if (estimateCombosClient(raw) >= 8) {
+    showToast('Deskripsi sudah kaya variasi Spintax!');
+    return;
+  }
+
+  const phone = extractPhoneFromText(raw) || window.localStorage.getItem('fb_studio_last_wa') || '';
+  if (phone) window.localStorage.setItem('fb_studio_last_wa', phone);
+
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && (!phone || l !== phone));
+
+  const upgradedLines = lines.map((line) =>
+    line
+      .replace(/\bnego\s+tipis\s+aja\b/gi, '{Nego tipis aja|Nego tipis sopan|Bisa nego halus}')
+      .replace(/\bnego\s+tipis\b/gi, '{Nego tipis|Nego halus sopan}')
+      .replace(/\bnew\s+segel\b/gi, '{New segel|Baru segel utuh|BNIB segel resmi}')
+      .replace(/\bmulus\b/gi, '{mulus terawat|mulus cakep}')
+  );
+
+  const bodyBullet = upgradedLines.length
+    ? upgradedLines.map((l) => `• ${l}`).join('\n')
+    : '• {Kondisi aman & sesuai foto|Siap cek langsung sepuasnya}';
+
+  const loc = document.getElementById('prod-location').value.trim();
+  const locLine = loc
+    ? `• {COD area|Siap ketemuan sekitar} {lokasi}`
+    : `• {Siap COD / cek langsung di tempat|Bisa ketemuan cek unit}`;
+
+  const contactLine = phone
+    ? `{Minat serius langsung inbox / WA|Fast respon chat / WA}: ${phone}`
+    : `{Minat serius langsung inbox / chat FB|Silakan japri untuk detail & COD}`;
+
+  descEl.value = `{Ready|Bismillah dijual|Permisi numpang lapak,} {judul}
+Harga: {harga} • Kondisi: {kondisi}
+
+${bodyBullet}
+${locLine}
+
+${contactLine}`;
+
+  updateModalSpintaxLivePreview();
+  showToast('Deskripsi berhasil dibungkus menjadi Spintax!');
+}
 
 function openProductModal(product = null) {
   const dialog = document.getElementById('dialog-product');
-  document.getElementById('dialog-product-title').textContent = product
+  const isEditingExisting = Boolean(product?.id);
+  document.getElementById('dialog-product-title').textContent = isEditingExisting
     ? 'Edit Produk Katalog'
-    : 'Tambah Produk ke Katalog';
+    : product
+      ? 'Duplikat Produk ke Katalog'
+      : 'Tambah Produk ke Katalog';
 
   document.getElementById('prod-id').value = product?.id || '';
   document.getElementById('prod-title').value = product?.title || '';
@@ -1792,11 +2150,16 @@ function openProductModal(product = null) {
   document.getElementById('prod-meetup-dropoff').checked = product?.meetupDoorDropoff ?? false;
   document.getElementById('prod-hide-friends').checked = product?.hideFromFriends ?? false;
 
+  const foundPhone = extractPhoneFromText(product?.description || '');
+  if (foundPhone) window.localStorage.setItem('fb_studio_last_wa', foundPhone);
+
   document.getElementById('prod-new-photos').value = '';
   document.getElementById('prod-new-photos-label').textContent = 'Klik untuk memilih foto produk baru...';
 
   state.editingPhotosKept = product?.photos ? [...product.photos] : [];
   renderEditingPhotoThumbs(product?.id);
+  renderProductTemplatesBar();
+  updateModalSpintaxLivePreview();
 
   dialog.showModal();
 }
@@ -2109,13 +2472,75 @@ function wireEvents() {
     if (state.queue) renderQueueBoard(state.queue);
   });
 
-  // Product Form & Modal
+  // Product Form & Modal + Template Events
   const prodDialog = document.getElementById('dialog-product');
   document.getElementById('btn-close-product-dialog').addEventListener('click', () => prodDialog.close());
   document.getElementById('btn-cancel-product').addEventListener('click', () => prodDialog.close());
 
   document.getElementById('prod-price').addEventListener('input', (e) => {
     e.target.value = formatThousandDots(e.target.value);
+    updateModalSpintaxLivePreview();
+  });
+
+  for (const fieldId of ['prod-title', 'prod-description', 'prod-location', 'prod-condition', 'prod-category']) {
+    const node = document.getElementById(fieldId);
+    if (node) node.addEventListener('input', () => updateModalSpintaxLivePreview());
+    if (node) node.addEventListener('change', () => updateModalSpintaxLivePreview());
+  }
+
+  document
+    .getElementById('btn-auto-spintax-title')
+    .addEventListener('click', () => autoSpintaxTitle());
+  document
+    .getElementById('btn-auto-spintax-desc')
+    .addEventListener('click', () => autoSpintaxDescription());
+
+  document.getElementById('btn-toggle-modal-spintax-preview').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const box = document.getElementById('prod-modal-spintax-box');
+    const rerollBtn = document.getElementById('btn-reroll-modal-spintax');
+    const willOpen = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !willOpen);
+    rerollBtn.classList.toggle('hidden', !willOpen);
+    btn.setAttribute('aria-expanded', String(willOpen));
+    btn.firstElementChild.textContent = willOpen ? 'Sembunyikan contoh' : 'Cek contoh hasil acak';
+    if (willOpen) updateModalSpintaxLivePreview();
+  });
+
+  document
+    .getElementById('btn-reroll-modal-spintax')
+    .addEventListener('click', () => updateModalSpintaxLivePreview());
+
+  document.getElementById('btn-save-product-template').addEventListener('click', async () => {
+    const name = await promptModal({
+      title: 'Simpan Template Produk Baru',
+      label: 'Nama Template (menyimpan kategori, kondisi, lokasi, kata kunci & format deskripsi)',
+      placeholder: 'Contoh: Template iPhone Gresik / Template Laptop',
+      okText: 'Simpan Template',
+    });
+    if (!name) return;
+
+    const descVal = document.getElementById('prod-description').value;
+    const phone = extractPhoneFromText(descVal);
+    if (phone) window.localStorage.setItem('fb_studio_last_wa', phone);
+
+    const values = {
+      condition: document.getElementById('prod-condition').value,
+      category: document.getElementById('prod-category').value.trim(),
+      location: document.getElementById('prod-location').value.trim(),
+      crosspostKeywords: document.getElementById('prod-keywords').value.trim(),
+      description: descVal,
+      meetupPublic: document.getElementById('prod-meetup-public').checked,
+      meetupDoorPickup: document.getElementById('prod-meetup-pickup').checked,
+      meetupDoorDropoff: document.getElementById('prod-meetup-dropoff').checked,
+      hideFromFriends: document.getElementById('prod-hide-friends').checked,
+    };
+
+    const existing = loadCustomProductTemplates();
+    existing.push({ id: `ptpl-${Date.now()}`, name, values });
+    saveCustomProductTemplates(existing);
+    renderProductTemplatesBar();
+    showToast(`Template "${name}" berhasil disimpan!`);
   });
 
   document.querySelectorAll('[data-insert-token]').forEach((chip) => {
@@ -2126,6 +2551,7 @@ function wireEvents() {
       const token = chip.dataset.insertToken;
       ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
       ta.focus();
+      updateModalSpintaxLivePreview();
     });
   });
 
@@ -2146,7 +2572,10 @@ function wireEvents() {
     fd.append('category', document.getElementById('prod-category').value);
     fd.append('location', document.getElementById('prod-location').value);
     fd.append('crosspostKeywords', document.getElementById('prod-keywords').value);
-    fd.append('description', document.getElementById('prod-description').value);
+    const descToSave = document.getElementById('prod-description').value;
+    const savedPhone = extractPhoneFromText(descToSave);
+    if (savedPhone) window.localStorage.setItem('fb_studio_last_wa', savedPhone);
+    fd.append('description', descToSave);
     fd.append('meetupPublic', String(document.getElementById('prod-meetup-public').checked));
     fd.append('meetupDoorPickup', String(document.getElementById('prod-meetup-pickup').checked));
     fd.append('meetupDoorDropoff', String(document.getElementById('prod-meetup-dropoff').checked));

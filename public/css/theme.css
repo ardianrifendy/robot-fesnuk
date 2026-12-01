@@ -2146,11 +2146,13 @@ dialog {
   color: var(--text-main);
   box-shadow: var(--shadow-float);
   max-width: min(94vw, 520px);
+  max-height: min(92dvh, 880px);
+  overflow-y: auto;
   width: 100%;
 }
 
 dialog:has(.dialog-lg) {
-  max-width: min(94vw, 760px);
+  max-width: min(94vw, 780px);
 }
 
 dialog:modal {
@@ -2225,9 +2227,73 @@ dialog::backdrop {
   color: var(--md-on-primary-container);
   border-radius: var(--radius-pill);
   padding: 3px 9px;
+  font: inherit;
   font-size: 0.74rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mini-chip:hover {
+  background: var(--md-primary-container);
+  border-color: var(--md-primary);
+}
+
+.mini-chip.chip-accent {
+  background: var(--md-primary-container);
+  border-color: #bcc8f5;
+  color: var(--md-on-primary-container);
+}
+
+.mini-chip.chip-accent:hover {
+  background: #d3dcff;
+  border-color: var(--md-primary);
+}
+
+.product-templates-box {
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 13px 15px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.product-templates-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.auto-fit-textarea {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-block-size: 5lh;
+  max-block-size: 11lh;
+}
+
+.modal-spintax-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.modal-spintax-preview {
+  margin-top: 6px;
+  background: #f5f7ff;
+  border: 1px solid #d5defa;
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .photo-thumbs-row {

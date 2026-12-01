@@ -804,11 +804,32 @@
       <form id="form-product" class="dialog-body">
         <input type="hidden" id="prod-id">
 
+        <!-- Preset Template Produk & Deskripsi -->
+        <div class="product-templates-box">
+          <div class="product-templates-head">
+            <div>
+              <span class="settings-preset-label">Preset Template Produk &amp; Deskripsi</span>
+              <small class="delay-hint">Klik untuk mengisi otomatis kategori, kondisi, lokasi &amp; format deskripsi Spintax (judul, harga &amp; nomor WA Anda tetap terjaga).</small>
+            </div>
+            <button type="button" class="btn btn-tonal btn-sm" id="btn-save-product-template">
+              <span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>
+              Simpan jadi Template
+            </button>
+          </div>
+          <div class="chip-row" id="product-templates-row"></div>
+        </div>
+
         <div class="field-grid-2">
-          <label class="field-item span-2">
-            <span>Judul Produk <small>(mendukung Spintax <code>{Opsi A|Opsi B}</code>)</small></span>
-            <input type="text" id="prod-title" class="m3-input" required placeholder="Contoh: {Sepatu Running|Sneakers Olahraga} Ringan Empuk">
-          </label>
+          <div class="field-item span-2">
+            <div class="desc-label-row">
+              <label for="prod-title">Judul Produk <small>(mendukung Spintax <code>{Opsi A|Opsi B}</code>)</small></label>
+              <button type="button" class="mini-chip chip-accent" id="btn-auto-spintax-title" title="Tambahkan variasi Spintax otomatis pada judul">
+                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:14px;vertical-align:-2px;">auto_awesome</span>
+                Auto-Spintax Judul
+              </button>
+            </div>
+            <input type="text" id="prod-title" class="m3-input" spellcheck="false" required placeholder="Contoh: {iPhone 15 Pro|Apple iPhone 15 Pro} 256GB {BNIB Segel|Baru Resmi}">
+          </div>
 
           <label class="field-item">
             <span>Harga (Rp)</span>
@@ -828,7 +849,7 @@
           <div class="field-item combo-wrap">
             <label for="prod-category">Kategori Marketplace</label>
             <div class="combo-input-box">
-              <input type="text" id="prod-category" class="m3-input" autocomplete="off" placeholder="Pilih atau ketik kategori...">
+              <input type="text" id="prod-category" class="m3-input" autocomplete="off" spellcheck="false" placeholder="Pilih atau ketik kategori...">
               <button type="button" class="combo-chevron" id="btn-toggle-category-menu" aria-label="Buka pilihan kategori">
                 <span class="material-symbols-rounded" aria-hidden="true">expand_more</span>
               </button>
@@ -838,25 +859,47 @@
 
           <label class="field-item">
             <span>Lokasi (Kota / Kecamatan)</span>
-            <input type="text" id="prod-location" class="m3-input" placeholder="Contoh: Surabaya">
+            <input type="text" id="prod-location" class="m3-input" spellcheck="false" placeholder="Contoh: Gresik">
           </label>
 
           <label class="field-item span-2">
-            <span>Kata Kunci Grup Cross-Post <small>(pisahkan dengan koma, cth: <code>jual beli, surabaya, elektronik</code>)</small></span>
-            <input type="text" id="prod-keywords" class="m3-input" placeholder="jual beli, surabaya, sidoarjo">
+            <span>Kata Kunci Grup Cross-Post <small>(pisahkan dengan koma, cth: <code>jual beli, gresik, surabaya</code>)</small></span>
+            <input type="text" id="prod-keywords" class="m3-input" spellcheck="false" placeholder="gresik, surabaya, sidoarjo">
           </label>
 
           <div class="field-item span-2">
             <div class="desc-label-row">
-              <span>Deskripsi / Keterangan Produk</span>
+              <label for="prod-description">Deskripsi / Keterangan Produk</label>
               <div class="token-chips">
                 <button type="button" class="mini-chip" data-insert-token="{judul}">+ {judul}</button>
                 <button type="button" class="mini-chip" data-insert-token="{harga}">+ {harga}</button>
+                <button type="button" class="mini-chip" data-insert-token="{kondisi}">+ {kondisi}</button>
                 <button type="button" class="mini-chip" data-insert-token="{lokasi}">+ {lokasi}</button>
-                <button type="button" class="mini-chip" data-insert-token="{Ready stok|Stok terbatas}">+ {Spintax}</button>
+                <button type="button" class="mini-chip" data-insert-token="{Nego tipis|Nego halus sopan}">+ {Spintax}</button>
+                <button type="button" class="mini-chip chip-accent" id="btn-auto-spintax-desc" title="Rapikan teks biasa Anda menjadi format Spintax siap posting">
+                  <span class="material-symbols-rounded" aria-hidden="true" style="font-size:14px;vertical-align:-2px;">auto_fix_high</span>
+                  Bungkus Spintax
+                </button>
               </div>
             </div>
-            <textarea id="prod-description" class="m3-textarea" rows="5" placeholder="{Halo|Permisi} kak! Ready {judul} kondisi {kondisi} harga cuma {harga}.&#10;Bisa COD sekitar {lokasi} atau kirim ekspedisi."></textarea>
+            <textarea id="prod-description" class="m3-textarea auto-fit-textarea" rows="5" spellcheck="false" placeholder="{Halo|Permisi} kak! Ready {judul} kondisi {kondisi} harga {harga}.&#10;Bisa COD sekitar {lokasi}. Minat WA: 08xx"></textarea>
+
+            <!-- Live Spintax Combination Counter & Sample Toggle inside Modal -->
+            <div class="modal-spintax-bar">
+              <span class="chip chip-lavender" id="prod-modal-combo-chip">1 variasi unik</span>
+              <button type="button" class="reveal-inline-btn" id="btn-toggle-modal-spintax-preview" aria-expanded="false">
+                <span>Cek contoh hasil acak</span>
+                <span class="material-symbols-rounded" aria-hidden="true">expand_more</span>
+              </button>
+              <button type="button" class="btn btn-text btn-sm hidden" id="btn-reroll-modal-spintax">
+                <span class="material-symbols-rounded" aria-hidden="true">casino</span>
+                Acak Lagi
+              </button>
+            </div>
+            <div class="modal-spintax-preview hidden" id="prod-modal-spintax-box">
+              <div class="preview-title" id="prod-modal-preview-title"></div>
+              <pre class="preview-body" id="prod-modal-preview-body"></pre>
+            </div>
           </div>
 
           <div class="field-item span-2">
