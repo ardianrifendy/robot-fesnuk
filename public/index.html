@@ -275,6 +275,10 @@
             <div class="board-meta">
               <div class="board-title-row">
                 <h2 id="board-product-title">Belum Ada Antrean</h2>
+                <button type="button" class="reveal-inline-btn hidden" id="btn-toggle-board-title" aria-expanded="false">
+                  <span>Lihat penuh</span>
+                  <span class="material-symbols-rounded" aria-hidden="true">expand_more</span>
+                </button>
                 <span class="chip chip-lavender" id="board-mode-chip">Auto-Fill</span>
                 <span class="chip" id="board-status-chip">Siap</span>
               </div>
@@ -352,7 +356,10 @@
                   <span class="col-dot dot-queued"></span>
                   <h3>1. Antrean</h3>
                 </div>
-                <span class="col-counter" id="col-count-queued">0</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" class="stack-toggle-btn hidden" id="btn-toggle-queue-stack" aria-pressed="true"></button>
+                  <span class="col-counter" id="col-count-queued">0</span>
+                </div>
               </div>
               <div class="kanban-cards" id="col-body-queued"></div>
             </div>

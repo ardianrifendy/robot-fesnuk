@@ -38,6 +38,12 @@ const state = {
   // Product modal temp state
   editingPhotosKept: [],
   lastColumnSignature: '',
+
+  // Stacked Queue Deck & Inline Long-Text Reveal states
+  queueStacked: true,
+  expandedCardIds: new Set(),
+  expandedCatalogIds: new Set(),
+  boardTitleExpanded: false,
 };
 
 // ── Safe DOM Element Builder (Zero raw innerHTML XSS) ───────────────────
@@ -613,14 +619,53 @@ function renderCatalogAndWizardProducts() {
         : icon('image'),
     ]);
 
+    const isCatExpanded = state.expandedCatalogIds.has(prod.id);
+    const fullDesc = prod.description || '';
+    const isLongDesc = fullDesc.length > 90 || fullDesc.includes('\n');
+
     const body = el('div', { className: 'product-body' }, [
       el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;' }, [
         el('span', { className: 'chip chip-mint', text: CONDITION_LABELS[prod.condition] || 'Baru' }),
         prod.category ? el('span', { className: 'chip', text: prod.category }) : null,
         el('span', { className: 'chip chip-lavender', text: `${prod.photos?.length || 0} foto` }),
       ]),
-      el('strong', { style: 'font-size:1rem;', text: prod.title }),
+      el('strong', {
+        style: isCatExpanded
+          ? 'font-size:0.98rem;word-break:break-word;'
+          : 'font-size:0.98rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;',
+        text: prod.title,
+      }),
       el('div', { className: 'product-price', text: formatRupiah(prod.price) }),
+      fullDesc
+        ? el('div', { className: 'qcard-snippet-wrap' }, [
+            el('p', {
+              className: `qcard-snippet-text ${isCatExpanded ? 'expanded' : 'clamped'}`,
+              text: fullDesc,
+            }),
+            isLongDesc || prod.title.length > 70
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'reveal-inline-btn',
+                    'aria-expanded': String(isCatExpanded),
+                    onClick: () => {
+                      if (state.expandedCatalogIds.has(prod.id)) {
+                        state.expandedCatalogIds.delete(prod.id);
+                      } else {
+                        state.expandedCatalogIds.add(prod.id);
+                      }
+                      renderCatalogAndWizardProducts();
+                    },
+                  },
+                  [
+                    el('span', { text: isCatExpanded ? 'Sembunyikan' : 'Lihat lengkap' }),
+                    icon('expand_more'),
+                  ]
+                )
+              : null,
+          ])
+        : null,
       el('div', {
         style: 'font-size:0.8rem;color:var(--text-muted);',
         text: prod.location ? `Lokasi: ${prod.location}` : 'Lokasi mengikuti default akun',
@@ -967,9 +1012,23 @@ function renderQueueBoard(qState) {
   const isPaused = qState.status === 'paused';
   document.getElementById('nav-running-badge').classList.toggle('hidden', !isRunning && !isPaused);
 
-  // Header & Stats
-  document.getElementById('board-product-title').textContent =
-    qState.productTitle || 'Belum Ada Antrean Aktif';
+  // Header & Stats (with inline Reveal/Hide for long Spintax product titles)
+  const rawProdTitle = qState.productTitle || 'Belum Ada Antrean Aktif';
+  const titleHeading = document.getElementById('board-product-title');
+  const titleToggleBtn = document.getElementById('btn-toggle-board-title');
+  titleHeading.textContent = rawProdTitle;
+  titleHeading.classList.toggle('expanded', state.boardTitleExpanded);
+
+  if (rawProdTitle.length > 58) {
+    titleToggleBtn.classList.remove('hidden');
+    titleToggleBtn.setAttribute('aria-expanded', String(state.boardTitleExpanded));
+    titleToggleBtn.firstElementChild.textContent = state.boardTitleExpanded
+      ? 'Sembunyikan'
+      : 'Lihat penuh';
+  } else {
+    titleToggleBtn.classList.add('hidden');
+  }
+
   document.getElementById('board-mode-chip').textContent =
     qState.executionMode === 'autopost' ? 'Full Auto-Post' : 'Auto-Fill (Klik Manual)';
 
@@ -1049,8 +1108,73 @@ function renderQueueBoard(qState) {
     document.getElementById('col-count-processing').textContent = String(processingCards.length);
     document.getElementById('col-count-finished').textContent = String(finishedCards.length);
 
+    // Stack Toggle Button in Column 1 Header
+    const stackBtn = document.getElementById('btn-toggle-queue-stack');
+    if (queuedCards.length > 1) {
+      stackBtn.classList.remove('hidden');
+      stackBtn.setAttribute('aria-pressed', String(state.queueStacked));
+      stackBtn.replaceChildren(
+        icon(state.queueStacked ? 'unfold_more' : 'layers'),
+        state.queueStacked ? 'Urai' : 'Tumpuk'
+      );
+    } else {
+      stackBtn.classList.add('hidden');
+    }
+
+    const useStack = state.queueStacked && queuedCards.length > 1;
+    colQueued.classList.toggle('is-stacked', useStack);
+
     if (queuedCards.length === 0) {
       colQueued.append(el('div', { className: 'empty-col-placeholder', text: 'Tidak ada kartu mengantre.' }));
+    } else if (useStack) {
+      // Top active-next card in full detail
+      const topCardEl = buildKanbanCard(queuedCards[0]);
+      topCardEl.classList.add('deck-top-card');
+      colQueued.append(topCardEl);
+
+      // Up to 3 peeking layered deck cards underneath
+      const peekSlice = queuedCards.slice(1, 4);
+      const peekWrap = el('div', { className: 'deck-peek-stack' });
+      peekSlice.forEach((c, idx) => {
+        peekWrap.append(
+          el(
+            'div',
+            {
+              className: `deck-peek-card depth-${idx + 1}`,
+              title: 'Klik untuk mengurai seluruh tumpukan kartu antrean',
+              onClick: () => toggleQueueStackMode(false),
+            },
+            [
+              el('span', {
+                className: 'deck-peek-title',
+                text: `#${String(c.order).padStart(2, '0')} • ${c.targetName}`,
+              }),
+              el('span', {
+                className: c.type === 'marketplace' ? 'chip chip-periwinkle' : 'chip chip-lavender',
+                style: 'font-size:0.68rem;padding:2px 8px;',
+                text: c.type === 'marketplace' ? 'Marketplace' : 'Grup FB',
+              }),
+            ]
+          )
+        );
+      });
+      colQueued.append(peekWrap);
+
+      const remainingHidden = queuedCards.length - 1;
+      colQueued.append(
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'deck-more-pill',
+            onClick: () => toggleQueueStackMode(false),
+          },
+          [
+            icon('layers'),
+            `+${remainingHidden} kartu lagi dalam tumpukan • Klik untuk urai semua`,
+          ]
+        )
+      );
     } else {
       queuedCards.forEach((c) => colQueued.append(buildKanbanCard(c)));
     }
@@ -1077,6 +1201,14 @@ function renderQueueBoard(qState) {
     document.startViewTransition(performDomUpdate);
   } else {
     performDomUpdate();
+  }
+}
+
+function toggleQueueStackMode(forceValue) {
+  state.queueStacked = typeof forceValue === 'boolean' ? forceValue : !state.queueStacked;
+  state.lastColumnSignature = ''; // allow smooth transition
+  if (state.queue) {
+    renderQueueBoard(state.queue);
   }
 }
 
@@ -1108,25 +1240,41 @@ function buildKanbanCard(card) {
         ])
       : null;
 
-  const actions = [];
+  // Inline Reveal & Hide for long Spintax text (persisted across live 1-sec ticks)
+  const fullText = card.previewText || '';
+  const isTextLong = fullText.length > 80 || fullText.includes('\n');
+  const isExpanded = state.expandedCardIds.has(card.id);
 
-  // Preview full Spintax text modal button
-  actions.push(
-    el(
-      'button',
-      {
-        type: 'button',
-        className: 'btn btn-text btn-sm',
-        onClick: () => {
-          document.getElementById('modal-card-title').textContent =
-            `${card.targetName} — ${card.previewTitle}`;
-          document.getElementById('modal-card-text').textContent = card.previewText;
-          document.getElementById('dialog-card-preview').showModal();
-        },
-      },
-      [icon('visibility'), 'Teks']
-    )
-  );
+  const snippetBlock = el('div', { className: 'qcard-snippet-wrap' }, [
+    el('p', {
+      className: `qcard-snippet-text ${isExpanded ? 'expanded' : 'clamped'}`,
+      text: fullText,
+    }),
+    isTextLong
+      ? el(
+          'button',
+          {
+            type: 'button',
+            className: 'reveal-inline-btn',
+            'aria-expanded': String(isExpanded),
+            onClick: () => {
+              if (state.expandedCardIds.has(card.id)) {
+                state.expandedCardIds.delete(card.id);
+              } else {
+                state.expandedCardIds.add(card.id);
+              }
+              if (state.queue) renderQueueBoard(state.queue);
+            },
+          },
+          [
+            el('span', { text: isExpanded ? 'Sembunyikan' : 'Lihat teks' }),
+            icon('expand_more'),
+          ]
+        )
+      : null,
+  ]);
+
+  const actions = [];
 
   if (card.column === 'queued') {
     actions.push(
@@ -1218,7 +1366,7 @@ function buildKanbanCard(card) {
         ]),
         el('div', { style: 'display:flex;gap:5px;flex-wrap:wrap;' }, [typeBadge, outcomeBadge]),
       ]),
-      el('div', { className: 'qcard-snippet', text: card.previewText }),
+      snippetBlock,
       progressSection,
       el('div', { className: 'qcard-status-line' }, [
         icon(
@@ -1232,7 +1380,7 @@ function buildKanbanCard(card) {
         ),
         el('span', { text: card.stepLabel }),
       ]),
-      el('div', { className: 'qcard-actions' }, actions),
+      actions.length > 0 ? el('div', { className: 'qcard-actions' }, actions) : null,
     ]
   );
 }
@@ -1454,6 +1602,15 @@ function wireEvents() {
   document.getElementById('btn-queue-resume').addEventListener('click', () => api('/api/queue/resume', { method: 'POST' }));
   document.getElementById('btn-queue-stop').addEventListener('click', () => api('/api/queue/stop', { method: 'POST' }));
   document.getElementById('btn-skip-wait').addEventListener('click', () => api('/api/queue/skip-wait', { method: 'POST' }));
+
+  document
+    .getElementById('btn-toggle-queue-stack')
+    .addEventListener('click', () => toggleQueueStackMode());
+
+  document.getElementById('btn-toggle-board-title').addEventListener('click', () => {
+    state.boardTitleExpanded = !state.boardTitleExpanded;
+    if (state.queue) renderQueueBoard(state.queue);
+  });
 
   // Product Form & Modal
   const prodDialog = document.getElementById('dialog-product');
