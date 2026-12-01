@@ -13,15 +13,18 @@
 <body>
   <div class="app-shell">
     <!-- Left Navigation Rail / Sidebar (Material Design 3) -->
-    <aside class="nav-sidebar">
+    <aside class="nav-sidebar" id="app-sidebar">
       <div class="brand-box">
         <div class="brand-logo" aria-hidden="true">
           <span class="material-symbols-rounded">rocket_launch</span>
         </div>
-        <div>
+        <div class="brand-text">
           <div class="brand-title">FB Poster Studio</div>
           <div class="brand-sub">V4 • Marketplace &amp; Grup</div>
         </div>
+        <button type="button" class="icon-btn sidebar-hide-btn" id="btn-hide-sidebar" title="Sembunyikan Sidebar" aria-label="Sembunyikan Sidebar">
+          <span class="material-symbols-rounded" aria-hidden="true">left_panel_close</span>
+        </button>
       </div>
 
       <nav class="nav-list" aria-label="Menu Utama">
@@ -63,6 +66,12 @@
 
     <!-- Main Workspace -->
     <main class="main-workspace">
+      <div class="sidebar-reveal-bar hidden" id="sidebar-reveal-bar">
+        <button type="button" class="btn btn-tonal btn-sm" id="btn-show-sidebar" aria-label="Tampilkan Sidebar">
+          <span class="material-symbols-rounded" aria-hidden="true">left_panel_open</span>
+          <span>Menu</span>
+        </button>
+      </div>
 
       <!-- ============================================================ -->
       <!-- VIEW 1: WIZARD TAHAPAN + PAPAN EKSEKUSI 3 KOLOM (KANBAN)      -->
@@ -465,7 +474,10 @@
                   <span class="col-dot dot-finished"></span>
                   <h3>3. Selesai / Hasil</h3>
                 </div>
-                <span class="col-counter" id="col-count-finished">0</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" class="stack-toggle-btn hidden" id="btn-toggle-finished-stack" aria-pressed="true"></button>
+                  <span class="col-counter" id="col-count-finished">0</span>
+                </div>
               </div>
               <div class="kanban-cards" id="col-body-finished"></div>
             </div>
@@ -652,6 +664,7 @@
                 <span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>
                 Clear Semua
               </button>
+              <button type="button" class="stack-toggle-btn hidden" id="btn-toggle-groups-stack" aria-pressed="false"></button>
             </div>
             <div class="toolbar-right">
               <select id="groups-filter-status" class="m3-select" aria-label="Filter Status Grup">
@@ -700,7 +713,19 @@
         <div class="settings-layout">
           <!-- Settings Form Card -->
           <form class="m3-card settings-card" id="form-settings">
-            <h2>Pengaturan Keamanan &amp; Jeda</h2>
+            <div class="settings-card-head">
+              <h2>Pengaturan Keamanan &amp; Jeda</h2>
+              <button type="button" class="btn btn-tonal btn-sm" id="btn-save-custom-setting-preset">
+                <span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>
+                Simpan Preset Baru
+              </button>
+            </div>
+
+            <div class="settings-presets-box">
+              <span class="settings-preset-label">Pilih Preset Setelan Cepat:</span>
+              <div class="chip-row" id="settings-presets-row"></div>
+            </div>
+
             <div class="field-grid-2">
               <label class="field-item">
                 <span>Jeda Aksi Minimum (ms)</span>
@@ -747,8 +772,14 @@
           <!-- History Log Card -->
           <div class="m3-card history-card">
             <div class="history-head">
-              <h2>Riwayat Eksekusi Terbaru</h2>
-              <button type="button" class="btn btn-text btn-sm" id="btn-clear-history">Bersihkan Riwayat</button>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <h2 style="margin:0;">Riwayat Eksekusi Terbaru</h2>
+                <span class="col-counter" id="history-count-badge">0</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button type="button" class="stack-toggle-btn hidden" id="btn-toggle-history-stack" aria-pressed="true"></button>
+                <button type="button" class="btn btn-text btn-sm" id="btn-clear-history">Bersihkan Riwayat</button>
+              </div>
             </div>
             <div class="history-list" id="history-list"></div>
           </div>
