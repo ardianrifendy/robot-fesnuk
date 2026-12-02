@@ -29,6 +29,9 @@ export async function getOrLaunchContext(accountId = 'akun-utama') {
       '--disable-blink-features=AutomationControlled',
       '--start-maximized',
       '--disable-notifications',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
     ],
   };
 

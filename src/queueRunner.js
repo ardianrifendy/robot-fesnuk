@@ -15,7 +15,7 @@ import { renderProductVariant } from './spintax.js';
 import { getOrLaunchContext } from './browser.js';
 import { postToMarketplace } from './marketplace.js';
 import { postToGroupTarget } from './groupPoster.js';
-import { randomBetween } from './selectors.js';
+import { randomBetween, sleep } from './selectors.js';
 
 /**
  * Stateful Card-by-Card Queue Runner powering the 3-Column Stage Board:
@@ -101,7 +101,33 @@ export class QueueRunner extends EventEmitter {
     this._stopRequested = false;
     this._skipWaitRequested = false;
     this._pauseResolvers = [];
+    this._wakeResolvers = [];
     this._manualConfirmResolvers = new Map();
+  }
+
+  _wakeCoordinator() {
+    const resolvers = this._wakeResolvers.splice(0);
+    resolvers.forEach((r) => r());
+  }
+
+  onSettingsUpdated() {
+    this._wakeCoordinator();
+    this.emitUpdate();
+  }
+
+  async _raceWithWake(activeTasks) {
+    if (activeTasks.size === 0) return;
+    let wakeResolve;
+    const wakePromise = new Promise((resolve) => {
+      wakeResolve = resolve;
+      this._wakeResolvers.push(resolve);
+    });
+    try {
+      await Promise.race([...activeTasks, wakePromise]);
+    } finally {
+      const idx = this._wakeResolvers.indexOf(wakeResolve);
+      if (idx !== -1) this._wakeResolvers.splice(idx, 1);
+    }
   }
 
   getState() {
@@ -131,6 +157,7 @@ export class QueueRunner extends EventEmitter {
       productTitle: this.productTitle,
       scope: this.scope,
       executionMode: this.executionMode,
+      maxConcurrentTabs: getSettings().maxConcurrentTabs ?? 1,
       respectCooldown: this.respectCooldown,
       waitBanner: this.waitBanner,
       counts,
@@ -336,6 +363,7 @@ export class QueueRunner extends EventEmitter {
       this.status = 'stopped';
       const resolvers = this._pauseResolvers.splice(0);
       resolvers.forEach((r) => r());
+      this._wakeCoordinator();
       // Also unblock any waiting manual confirm
       for (const resolve of this._manualConfirmResolvers.values()) {
         resolve();
@@ -477,7 +505,128 @@ export class QueueRunner extends EventEmitter {
     return false;
   }
 
+  _claimNextEligibleCard(product, settings) {
+    while (true) {
+      const nextCard = this.cards.find((c) => c.column === 'queued');
+      if (!nextCard) return null;
+
+      // 1. Auto-skip check: already covered via Marketplace Cross-Post?
+      if (nextCard.type === 'group' && this._isCoveredByCrosspost(nextCard.targetName)) {
+        this._finishCard(nextCard, {
+          outcome: 'skipped',
+          message: 'Di-skip otomatis: Sudah ter-posting via Cross-Post Marketplace.',
+        });
+        continue;
+      }
+
+      // 2. Auto-skip check: Cooldown guard
+      if (nextCard.type === 'group' && this.respectCooldown && settings.cooldownHours > 0) {
+        const cd = checkGroupCooldown(product.id, nextCard.targetUrl, settings.cooldownHours);
+        if (cd?.inCooldown) {
+          this._finishCard(nextCard, {
+            outcome: 'skipped',
+            message: `Di-skip (Cooldown aktif, sisa ${cd.remainingHours} jam).`,
+          });
+          continue;
+        }
+      }
+
+      return nextCard;
+    }
+  }
+
+  async _executeSingleCard(card, { product, photoPaths, groupById, context, settings }) {
+    const onStep = ({ percent, label, awaitingManualPublish }) => {
+      card.percent = percent ?? card.percent;
+      if (label) card.stepLabel = label;
+      card.awaitingManualPublish = Boolean(awaitingManualPublish);
+      this.emitUpdate();
+    };
+
+    const waitForManualConfirm = () =>
+      new Promise((resolve) => {
+        this._manualConfirmResolvers.set(card.id, resolve);
+      });
+
+    let result;
+    try {
+      if (this.customExecutor) {
+        result = await this.customExecutor(card, { onStep, waitForManualConfirm });
+      } else if (card.type === 'marketplace') {
+        const queuedGroupNames = this.cards
+          .filter((c) => c.type === 'group' && c.column === 'queued')
+          .map((c) => c.targetName);
+
+        result = await postToMarketplace(context, {
+          product,
+          variant: card.variant,
+          photoPaths,
+          targetGroupNames: queuedGroupNames,
+          enableCrosspost: card.enableCrosspost,
+          executionMode: this.executionMode,
+          settings,
+          onStep,
+          waitForManualConfirm,
+        });
+      } else {
+        const groupObj = groupById.get(card.groupId) || {
+          id: card.groupId,
+          name: card.targetName,
+          url: card.targetUrl,
+          joined: card.joined,
+        };
+
+        result = await postToGroupTarget(context, {
+          group: groupObj,
+          product,
+          variant: card.variant,
+          photoPaths,
+          executionMode: this.executionMode,
+          settings,
+          onStep,
+          waitForManualConfirm,
+        });
+      }
+    } catch (err) {
+      result = { status: 'failed', error: err.message || 'Kesalahan saat memproses kartu.' };
+    }
+
+    this._manualConfirmResolvers.delete(card.id);
+    card.awaitingManualPublish = false;
+
+    if (this._stopRequested) {
+      card.column = 'queued';
+      card.stepLabel = 'Dihentikan pengguna sebelum selesai.';
+      card.percent = 0;
+      this.emitUpdate();
+      return;
+    }
+
+    // Record cross-posted group names for Smart Dedup
+    if (result?.sharedGroupNames?.length) {
+      for (const gName of result.sharedGroupNames) {
+        this.coveredGroupNames.add(gName);
+      }
+    }
+
+    const outcome =
+      result?.status === 'done'
+        ? 'done'
+        : result?.status === 'skipped'
+          ? 'skipped'
+          : 'failed';
+
+    this._finishCard(card, {
+      outcome,
+      message: result?.message || result?.reason || result?.error || 'Selesai.',
+      postUrl: result?.postUrl || null,
+      sharedCount: result?.sharedCount || 0,
+      modeUsed: result?.modeUsed || card.type,
+    });
+  }
+
   async _runLoop() {
+    const activeTasks = new Set();
     try {
       const product = getProductById(this.productId);
       if (!product) throw new Error('Produk tidak ditemukan.');
@@ -491,50 +640,77 @@ export class QueueRunner extends EventEmitter {
       }
 
       let executedActualCount = 0;
+      let needPostDelay = false;
 
       while (!this._stopRequested) {
         await this._waitIfPaused();
         if (this._stopRequested) break;
 
-        const nextCard = this.cards.find((c) => c.column === 'queued');
-        if (!nextCard) break;
-
         const settings = getSettings();
+        const maxConc = Math.min(5, Math.max(1, Number(settings.maxConcurrentTabs) || 1));
 
-        // 1. Auto-skip check: already covered via Marketplace Cross-Post?
-        if (nextCard.type === 'group' && this._isCoveredByCrosspost(nextCard.targetName)) {
-          this._finishCard(nextCard, {
-            outcome: 'skipped',
-            message: 'Di-skip otomatis: Sudah ter-posting via Cross-Post Marketplace.',
-          });
+        const nextCard = this._claimNextEligibleCard(product, settings);
+        if (!nextCard) {
+          if (activeTasks.size === 0) break;
+          await this._raceWithWake(activeTasks);
           continue;
         }
 
-        // 2. Auto-skip check: Cooldown guard
-        if (nextCard.type === 'group' && this.respectCooldown && settings.cooldownHours > 0) {
-          const cd = checkGroupCooldown(product.id, nextCard.targetUrl, settings.cooldownHours);
-          if (cd?.inCooldown) {
-            this._finishCard(nextCard, {
-              outcome: 'skipped',
-              message: `Di-skip (Cooldown aktif, sisa ${cd.remainingHours} jam).`,
-            });
+        // Always execute Marketplace Utama solo first so Smart Dedup populates coveredGroupNames!
+        if (nextCard.type === 'marketplace') {
+          if (activeTasks.size > 0) {
+            await this._raceWithWake(activeTasks);
             continue;
           }
+          nextCard.column = 'processing';
+          nextCard.startedAt = new Date().toISOString();
+          nextCard.percent = 10;
+          nextCard.stepLabel = 'Memulai pemrosesan Marketplace...';
+          this.emitUpdate();
+
+          await this._executeSingleCard(nextCard, {
+            product,
+            photoPaths,
+            groupById,
+            context,
+            settings,
+          });
+          executedActualCount += 1;
+          this.processedSinceBreak += 1;
+          needPostDelay = true;
+          continue;
         }
 
-        // 3. Delay / Cooling Break BEFORE executing subsequent actual cards
+        // If parallel worker pool is full, wait for ANY active tab to finish (or live concurrency change)
+        if (activeTasks.size >= maxConc) {
+          await this._raceWithWake(activeTasks);
+          continue;
+        }
+
+        // Cooling Break guard (drain active tabs first so account rests quietly)
+        if (
+          !this.customExecutor &&
+          settings.coolingBreakEvery > 0 &&
+          this.processedSinceBreak >= settings.coolingBreakEvery
+        ) {
+          if (activeTasks.size > 0) {
+            await Promise.allSettled(activeTasks);
+          }
+          if (this._stopRequested) break;
+          await this._countdownWait(
+            settings.coolingBreakSec,
+            'cooling_break',
+            `Istirahat berkala keamanan akun setelah ${this.processedSinceBreak} postingan`,
+            nextCard
+          );
+          this.processedSinceBreak = 0;
+          needPostDelay = false;
+          continue;
+        }
+
+        // Delay pacing before launching next card
         if (executedActualCount > 0 && !this.customExecutor) {
-          if (
-            settings.coolingBreakEvery > 0 &&
-            this.processedSinceBreak >= settings.coolingBreakEvery
-          ) {
-            await this._countdownWait(
-              settings.coolingBreakSec,
-              'cooling_break',
-              `Istirahat berkala keamanan akun setelah ${this.processedSinceBreak} postingan`
-            , nextCard);
-            this.processedSinceBreak = 0;
-          } else {
+          if (maxConc === 1) {
             const delaySec = randomBetween(settings.delayGroupMinSec, settings.delayGroupMaxSec);
             await this._countdownWait(
               delaySec,
@@ -542,104 +718,63 @@ export class QueueRunner extends EventEmitter {
               `Jeda acak manusiawi sebelum lanjut ke "${nextCard.targetName}"`,
               nextCard
             );
+          } else if (needPostDelay) {
+            const pacedSec = Math.max(
+              1,
+              Math.round(randomBetween(settings.delayGroupMinSec, settings.delayGroupMaxSec) / maxConc)
+            );
+            await this._countdownWait(
+              pacedSec,
+              'delay',
+              `Mode ${maxConc} Tab Paralel • Menyiapkan "${nextCard.targetName}"`,
+              nextCard
+            );
+            needPostDelay = false;
           }
         }
 
         if (this._stopRequested || nextCard.column !== 'queued') continue;
 
-        // 4. Move Card to Column 2: `processing`
+        // Atomically claim card into Column 2 (`processing`) BEFORE awaiting anything
         nextCard.column = 'processing';
         nextCard.startedAt = new Date().toISOString();
         nextCard.percent = 10;
-        nextCard.stepLabel = 'Memulai pemrosesan kartu...';
+        nextCard.stepLabel =
+          maxConc > 1
+            ? `Membuka tab paralel (${activeTasks.size + 1}/${maxConc})...`
+            : 'Memulai pemrosesan kartu...';
         this.emitUpdate();
 
-        const onStep = ({ percent, label, awaitingManualPublish }) => {
-          nextCard.percent = percent ?? nextCard.percent;
-          if (label) nextCard.stepLabel = label;
-          nextCard.awaitingManualPublish = Boolean(awaitingManualPublish);
-          this.emitUpdate();
-        };
-
-        const waitForManualConfirm = () =>
-          new Promise((resolve) => {
-            this._manualConfirmResolvers.set(nextCard.id, resolve);
+        const taskPromise = this._executeSingleCard(nextCard, {
+          product,
+          photoPaths,
+          groupById,
+          context,
+          settings,
+        })
+          .then(() => {
+            executedActualCount += 1;
+            this.processedSinceBreak += 1;
+            needPostDelay = true;
+          })
+          .finally(() => {
+            activeTasks.delete(taskPromise);
           });
 
-        let result;
-        if (this.customExecutor) {
-          result = await this.customExecutor(nextCard, { onStep, waitForManualConfirm });
-        } else if (nextCard.type === 'marketplace') {
-          const queuedGroupNames = this.cards
-            .filter((c) => c.type === 'group' && c.column === 'queued')
-            .map((c) => c.targetName);
+        activeTasks.add(taskPromise);
 
-          result = await postToMarketplace(context, {
-            product,
-            variant: nextCard.variant,
-            photoPaths,
-            targetGroupNames: queuedGroupNames,
-            enableCrosspost: nextCard.enableCrosspost,
-            executionMode: this.executionMode,
-            settings,
-            onStep,
-            waitForManualConfirm,
-          });
-        } else {
-          const groupObj = groupById.get(nextCard.groupId) || {
-            id: nextCard.groupId,
-            name: nextCard.targetName,
-            url: nextCard.targetUrl,
-            joined: nextCard.joined,
-          };
-
-          result = await postToGroupTarget(context, {
-            group: groupObj,
-            product,
-            variant: nextCard.variant,
-            photoPaths,
-            executionMode: this.executionMode,
-            settings,
-            onStep,
-            waitForManualConfirm,
-          });
+        // Gentle stagger (1.1–1.9s) when ramping up parallel tabs 1 -> 2 -> ... -> 5 so Chrome stays smooth
+        if (
+          activeTasks.size < maxConc &&
+          !this.customExecutor &&
+          this.cards.some((c) => c.column === 'queued')
+        ) {
+          await sleep(randomBetween(1100, 1900));
         }
+      }
 
-        this._manualConfirmResolvers.delete(nextCard.id);
-        nextCard.awaitingManualPublish = false;
-
-        if (this._stopRequested) {
-          nextCard.column = 'queued';
-          nextCard.stepLabel = 'Dihentikan pengguna sebelum selesai.';
-          nextCard.percent = 0;
-          break;
-        }
-
-        // Record cross-posted group names for Smart Dedup
-        if (result.sharedGroupNames?.length) {
-          for (const gName of result.sharedGroupNames) {
-            this.coveredGroupNames.add(gName);
-          }
-        }
-
-        executedActualCount += 1;
-        this.processedSinceBreak += 1;
-
-        // 5. Move Card to Column 3: `finished`
-        const outcome =
-          result.status === 'done'
-            ? 'done'
-            : result.status === 'skipped'
-              ? 'skipped'
-              : 'failed';
-
-        this._finishCard(nextCard, {
-          outcome,
-          message: result.message || result.reason || result.error || 'Selesai.',
-          postUrl: result.postUrl || null,
-          sharedCount: result.sharedCount || 0,
-          modeUsed: result.modeUsed || nextCard.type,
-        });
+      if (activeTasks.size > 0) {
+        await Promise.allSettled(activeTasks);
       }
 
       if (!this._stopRequested) {
@@ -648,10 +783,12 @@ export class QueueRunner extends EventEmitter {
       this.waitBanner = null;
       this.emitUpdate();
     } catch (err) {
+      if (activeTasks.size > 0) {
+        await Promise.allSettled(activeTasks);
+      }
       this.status = 'stopped';
       this.waitBanner = null;
-      const stuck = this.cards.find((c) => c.column === 'processing');
-      if (stuck) {
+      for (const stuck of this.cards.filter((c) => c.column === 'processing')) {
         this._finishCard(stuck, {
           outcome: 'failed',
           message: err.message || 'Kesalahan sistem saat eksekusi.',

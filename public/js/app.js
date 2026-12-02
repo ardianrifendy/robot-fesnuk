@@ -26,6 +26,7 @@ const state = {
   selectedProductId: null,
   selectedScope: 'both',
   selectedExecMode: 'autofill',
+  selectedConcurrency: 1,
   wizardGroupIds: new Set(),
   wizardGroupSearch: '',
 
@@ -509,15 +510,26 @@ function renderSidebarMeta() {
   const minS = state.settings.delayGroupMinSec ?? 55;
   const maxS = state.settings.delayGroupMaxSec ?? 110;
   const brk = state.settings.coolingBreakEvery ?? 5;
+  const tabs = Math.min(5, Math.max(1, Number(state.settings.maxConcurrentTabs) || 1));
   document.getElementById('sidebar-mode-label').textContent = modeText;
   document.getElementById('sidebar-delay-label').textContent =
-    `Jeda aman ${minS}–${maxS} dtk`;
+    tabs > 1 ? `Paralel ${tabs} Tab • ${minS}–${maxS} dtk` : `Jeda aman ${minS}–${maxS} dtk`;
 
   const boardDelayLbl = document.getElementById('btn-board-delay-label');
   if (boardDelayLbl) {
-    boardDelayLbl.textContent =
-      brk > 0 ? `Delay: ${minS}–${maxS}s (Break ${brk}x)` : `Delay: ${minS}–${maxS}s`;
+    const baseLabel = tabs > 1 ? `${tabs} Tab • ${minS}–${maxS}s` : `Delay: ${minS}–${maxS}s`;
+    boardDelayLbl.textContent = brk > 0 ? `${baseLabel} (Break ${brk}x)` : baseLabel;
   }
+}
+
+function setConcurrencyPills(val) {
+  const clamped = Math.min(5, Math.max(1, Number(val) || 1));
+  state.selectedConcurrency = clamped;
+  document.querySelectorAll('[data-concurrency-picker] .conc-pill').forEach((btn) => {
+    const active = Number(btn.dataset.conc) === clamped;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
 }
 
 function syncQuickDelayInputs() {
@@ -536,6 +548,7 @@ function syncQuickDelayInputs() {
     const elNode = document.getElementById(id);
     if (elNode) elNode.value = val;
   }
+  setConcurrencyPills(s.maxConcurrentTabs ?? 1);
 }
 
 function renderAccountsEverywhere() {
@@ -1292,15 +1305,24 @@ function renderQueueBoard(qState) {
     .slice()
     .reverse();
 
+  const maxTabs = Math.min(
+    5,
+    Math.max(1, Number(qState.maxConcurrentTabs || state.settings.maxConcurrentTabs) || 1)
+  );
+  const isMultiProc = processingCards.length > 1;
+
   setTextIfChanged(document.getElementById('col-count-queued'), queuedCards.length);
-  setTextIfChanged(document.getElementById('col-count-processing'), processingCards.length);
+  setTextIfChanged(
+    document.getElementById('col-count-processing'),
+    maxTabs > 1 ? `${processingCards.length}/${maxTabs}` : String(processingCards.length)
+  );
   setTextIfChanged(document.getElementById('col-count-finished'), finishedCards.length);
 
   // Per-Column Structural Diff Keys: only rebuild a column when its card membership/stack/action state changes!
   const queuedKey = `${state.queueStacked ? 1 : 0}|${queuedCards
     .map((c) => `${c.id}:${c.previewText}`)
     .join('~')}`;
-  const processingKey = `${qState.status}|${queuedCards[0]?.id || 'none'}|${finishedCards.length > 0 ? 1 : 0}|${processingCards
+  const processingKey = `${qState.status}|${isMultiProc ? 'multi' : 'single'}|${queuedCards[0]?.id || 'none'}|${finishedCards.length > 0 ? 1 : 0}|${processingCards
     .map((c) => `${c.id}:${c.awaitingManualPublish ? 1 : 0}`)
     .join('~')}`;
   const finishedKey = `${state.finishedStacked ? 1 : 0}|${finishedCards
@@ -1346,10 +1368,13 @@ function renderQueueBoard(qState) {
   if (processingKey !== state.colRenderKeys.processing) {
     state.colRenderKeys.processing = processingKey;
     const colProcessing = document.getElementById('col-body-processing');
+    colProcessing.classList.toggle('multi-processing', isMultiProc);
     colProcessing.replaceChildren();
 
     if (processingCards.length > 0) {
-      processingCards.forEach((c) => colProcessing.append(buildKanbanCard(c)));
+      processingCards.forEach((c) =>
+        colProcessing.append(buildKanbanCard(c, { isMultiProcessing: isMultiProc }))
+      );
     } else if (queuedCards.length > 0) {
       const nextCard = queuedCards[0];
       colProcessing.append(
@@ -1493,7 +1518,8 @@ function toggleFinishedStackMode(forceValue) {
   if (state.queue) renderQueueBoard(state.queue);
 }
 
-function buildKanbanCard(card) {
+function buildKanbanCard(card, opts) {
+  const isMultiProcessing = Boolean(opts && typeof opts === 'object' && opts.isMultiProcessing);
   let stateClass = '';
   if (card.column === 'processing') stateClass = 'state-processing';
   else if (card.outcome === 'done') stateClass = 'state-done';
@@ -1521,11 +1547,11 @@ function buildKanbanCard(card) {
         ])
       : null;
 
-  // Inline Reveal & Hide for long Spintax text (Column 2 always reveals full text automatically!)
+  // Inline Reveal & Hide for long Spintax text (Single Column 2 card reveals full text; 2-5 parallel cards stay compact)
   const fullText = card.previewText || '';
-  const isProcessingCard = card.column === 'processing';
-  const isTextLong = !isProcessingCard && (fullText.length > 80 || fullText.includes('\n'));
-  const isExpanded = isProcessingCard || state.expandedCardIds.has(card.id);
+  const isSingleProcessingCard = card.column === 'processing' && !isMultiProcessing;
+  const isTextLong = !isSingleProcessingCard && (fullText.length > 80 || fullText.includes('\n'));
+  const isExpanded = isSingleProcessingCard || state.expandedCardIds.has(card.id);
   const textP = el('p', {
     className: `qcard-snippet-text ${isExpanded ? 'expanded' : 'clamped'}`,
     text: fullText,
@@ -1694,8 +1720,8 @@ function buildKanbanCard(card) {
 
 const BUILTIN_SETTING_PRESETS = [
   {
-    id: 'turbo',
-    name: 'Turbo Ngebut (5–10s)',
+    id: 'turbo_5tab',
+    name: 'Super Cepat 5 Tab (5–10s)',
     values: {
       delayActionMinMs: 500,
       delayActionMaxMs: 1100,
@@ -1705,6 +1731,22 @@ const BUILTIN_SETTING_PRESETS = [
       coolingBreakSec: 120,
       cooldownHours: 24,
       executionMode: 'autopost',
+      maxConcurrentTabs: 5,
+    },
+  },
+  {
+    id: 'turbo',
+    name: 'Turbo 1 Tab (5–10s)',
+    values: {
+      delayActionMinMs: 500,
+      delayActionMaxMs: 1100,
+      delayGroupMinSec: 5,
+      delayGroupMaxSec: 10,
+      coolingBreakEvery: 0,
+      coolingBreakSec: 120,
+      cooldownHours: 24,
+      executionMode: 'autopost',
+      maxConcurrentTabs: 1,
     },
   },
   {
@@ -1719,6 +1761,7 @@ const BUILTIN_SETTING_PRESETS = [
       coolingBreakSec: 150,
       cooldownHours: 24,
       executionMode: 'autopost',
+      maxConcurrentTabs: 1,
     },
   },
   {
@@ -1733,6 +1776,7 @@ const BUILTIN_SETTING_PRESETS = [
       coolingBreakSec: 240,
       cooldownHours: 24,
       executionMode: 'autopost',
+      maxConcurrentTabs: 1,
     },
   },
   {
@@ -1747,6 +1791,7 @@ const BUILTIN_SETTING_PRESETS = [
       coolingBreakSec: 180,
       cooldownHours: 24,
       executionMode: 'autofill',
+      maxConcurrentTabs: 1,
     },
   },
 ];
@@ -1773,6 +1818,7 @@ function matchesSettingPreset(presetValues, currentSettings) {
     Number(currentSettings.delayGroupMinSec) === Number(presetValues.delayGroupMinSec) &&
     Number(currentSettings.delayGroupMaxSec) === Number(presetValues.delayGroupMaxSec) &&
     Number(currentSettings.coolingBreakEvery) === Number(presetValues.coolingBreakEvery) &&
+    Number(currentSettings.maxConcurrentTabs || 1) === Number(presetValues.maxConcurrentTabs || 1) &&
     currentSettings.executionMode === presetValues.executionMode
   );
 }
@@ -1847,6 +1893,8 @@ function renderSettingsAndHistory() {
   document.getElementById('set-break-sec').value = s.coolingBreakSec ?? 240;
   document.getElementById('set-cooldown-hours').value = s.cooldownHours ?? 24;
   document.getElementById('set-default-mode').value = s.executionMode || 'autofill';
+  const maxTabsEl = document.getElementById('set-max-tabs');
+  if (maxTabsEl) maxTabsEl.value = String(s.maxConcurrentTabs ?? 1);
   syncQuickDelayInputs();
   renderSettingsPresetsBar();
 
@@ -2403,6 +2451,7 @@ function wireEvents() {
       coolingBreakSec: Number(document.getElementById('set-break-sec').value),
       cooldownHours: Number(document.getElementById('set-cooldown-hours').value),
       executionMode: document.getElementById('set-default-mode').value,
+      maxConcurrentTabs: Number(document.getElementById('set-max-tabs')?.value) || 1,
     };
 
     const existing = loadCustomSettingPresets();
@@ -2503,7 +2552,7 @@ function wireEvents() {
     }
 
     try {
-      // Save Step 3 delay inputs before preparing board
+      // Save Step 3 delay & parallel concurrency inputs before preparing board
       const stepSettingsRes = await api('/api/settings', {
         method: 'PUT',
         body: {
@@ -2511,6 +2560,7 @@ function wireEvents() {
           delayGroupMaxSec: Number(document.getElementById('wiz-delay-max').value),
           coolingBreakEvery: Number(document.getElementById('wiz-break-every').value),
           coolingBreakSec: Number(document.getElementById('wiz-break-sec').value),
+          maxConcurrentTabs: state.selectedConcurrency,
         },
       });
       state.settings = stepSettingsRes.data;
@@ -2537,12 +2587,30 @@ function wireEvents() {
     }
   });
 
-  // Delay Presets & Live Board Delay Panel
+  // Delay Presets, Parallel Tab Picker (1–5) & Live Board Delay Panel
   const DELAY_PRESETS = {
-    fast: { min: 5, max: 10, every: 0, sec: 120 },
-    balanced: { min: 20, max: 45, every: 10, sec: 180 },
-    safe: { min: 55, max: 110, every: 5, sec: 240 },
+    turbo5: { min: 5, max: 10, every: 0, sec: 120, conc: 5 },
+    fast: { min: 5, max: 10, every: 0, sec: 120, conc: 1 },
+    balanced: { min: 20, max: 45, every: 10, sec: 180, conc: 1 },
+    safe: { min: 55, max: 110, every: 5, sec: 240, conc: 1 },
   };
+
+  document.querySelectorAll('[data-concurrency-picker] .conc-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Number(btn.dataset.conc) || 1;
+      setConcurrencyPills(val);
+      const picker = btn.closest('[data-concurrency-picker]')?.dataset.concurrencyPicker;
+      if (picker === 'board') {
+        void applyBoardDelayLive();
+      } else {
+        showToast(
+          val > 1
+            ? `Mode paralel ${val} tab bersamaan dipilih.`
+            : 'Mode 1 tab berurutan dipilih.'
+        );
+      }
+    });
+  });
 
   document.querySelectorAll('[data-delay-preset]').forEach((chip) => {
     chip.addEventListener('click', () => {
@@ -2554,10 +2622,15 @@ function wireEvents() {
         document.getElementById(`${prefix}-break-every`).value = p.every;
         document.getElementById(`${prefix}-break-sec`).value = p.sec;
       }
+      if (p.conc) setConcurrencyPills(p.conc);
       if (!document.getElementById('board-delay-panel').classList.contains('hidden')) {
         void applyBoardDelayLive();
       } else {
-        showToast(`Preset delay dipilih (${p.min}–${p.max} dtk).`);
+        showToast(
+          p.conc > 1
+            ? `Preset Super Cepat dipilih (${p.conc} Tab • ${p.min}–${p.max} dtk).`
+            : `Preset delay dipilih (${p.min}–${p.max} dtk).`
+        );
       }
     });
   });
@@ -2574,6 +2647,7 @@ function wireEvents() {
 
   async function applyBoardDelayLive() {
     try {
+      const prevTabs = Number(state.settings.maxConcurrentTabs) || 1;
       const minVal = Number(document.getElementById('board-delay-min').value);
       const maxVal = Number(document.getElementById('board-delay-max').value);
       const everyVal = Number(document.getElementById('board-break-every').value);
@@ -2586,22 +2660,28 @@ function wireEvents() {
           delayGroupMaxSec: maxVal,
           coolingBreakEvery: everyVal,
           coolingBreakSec: secVal,
+          maxConcurrentTabs: state.selectedConcurrency,
         },
       });
       state.settings = res.data;
       renderSidebarMeta();
       renderSettingsAndHistory();
 
-      // If currently stuck in a long cooling break that user just disabled (0) or lowered below current timer, skip wait!
+      // Skip active wait immediately if user raised concurrency, disabled cooling break, or lowered delay below remaining wait
       if (
         state.queue?.waitBanner &&
-        ((state.queue.waitBanner.type === 'cooling_break' && res.data.coolingBreakEvery === 0) ||
+        (res.data.maxConcurrentTabs > prevTabs ||
+          (state.queue.waitBanner.type === 'cooling_break' && res.data.coolingBreakEvery === 0) ||
           state.queue.waitBanner.remainingSec > res.data.delayGroupMaxSec)
       ) {
         await api('/api/queue/skip-wait', { method: 'POST' });
       }
 
-      showToast(`Delay diperbarui langsung (${res.data.delayGroupMinSec}–${res.data.delayGroupMaxSec} dtk)!`);
+      const tabsLabel =
+        res.data.maxConcurrentTabs > 1 ? `${res.data.maxConcurrentTabs} Tab Paralel • ` : '';
+      showToast(
+        `Pengaturan langsung aktif (${tabsLabel}${res.data.delayGroupMinSec}–${res.data.delayGroupMaxSec} dtk)!`
+      );
     } catch (err) {
       showToast(err.message, true);
     }
@@ -3117,6 +3197,7 @@ function wireEvents() {
           coolingBreakSec: Number(document.getElementById('set-break-sec').value),
           cooldownHours: Number(document.getElementById('set-cooldown-hours').value),
           executionMode: document.getElementById('set-default-mode').value,
+          maxConcurrentTabs: Number(document.getElementById('set-max-tabs')?.value) || 1,
         },
       });
       state.settings = res.data;
@@ -3175,6 +3256,7 @@ async function init() {
     state.history = res.data.history;
 
     state.selectedExecMode = state.settings.executionMode || 'autofill';
+    state.selectedConcurrency = Number(state.settings.maxConcurrentTabs) || 1;
     document.querySelectorAll('input[name="execMode"]').forEach((r) => {
       r.checked = r.value === state.selectedExecMode;
     });

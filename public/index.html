@@ -249,17 +249,28 @@
                 </label>
               </div>
 
-              <!-- Quick Delay Settings inside Step 3 -->
+              <!-- Quick Delay & Multi-Tab Parallel Speed inside Step 3 -->
               <div class="delay-inline-card">
                 <div class="delay-inline-head">
                   <div>
-                    <span class="field-label">Jeda Antar Grup &amp; Istirahat Berkala</span>
-                    <small class="delay-hint">Mengatur kecepatan berpindah dari kartu ke kartu berikutnya.</small>
+                    <span class="field-label">Kecepatan, Paralel Tab &amp; Jeda Antar Grup</span>
+                    <small class="delay-hint">Jalankan 1–5 tab Chrome bersamaan agar kloter grup selesai jauh lebih cepat.</small>
                   </div>
                   <div class="chip-row">
-                    <button type="button" class="mini-chip" data-delay-preset="fast">Cepat (5–10 dtk, Tanpa Istirahat)</button>
+                    <button type="button" class="mini-chip chip-accent" data-delay-preset="turbo5">Super Cepat (5 Tab, 5–10 dtk)</button>
+                    <button type="button" class="mini-chip" data-delay-preset="fast">Cepat (1 Tab, 5–10 dtk)</button>
                     <button type="button" class="mini-chip" data-delay-preset="balanced">Sedang (20–45 dtk)</button>
                     <button type="button" class="mini-chip" data-delay-preset="safe">Aman (55–110 dtk)</button>
+                  </div>
+                </div>
+                <div class="concurrency-row">
+                  <span class="concurrency-label">Proses Paralel Bersamaan (Maks 5 Tab/Window):</span>
+                  <div class="concurrency-pills" data-concurrency-picker="wiz" role="group" aria-label="Jumlah Tab Paralel">
+                    <button type="button" class="conc-pill active" data-conc="1">1 Tab</button>
+                    <button type="button" class="conc-pill" data-conc="2">2 Tab</button>
+                    <button type="button" class="conc-pill" data-conc="3">3 Tab</button>
+                    <button type="button" class="conc-pill" data-conc="4">4 Tab</button>
+                    <button type="button" class="conc-pill" data-conc="5">5 Tab</button>
                   </div>
                 </div>
                 <div class="delay-fields-row">
@@ -384,17 +395,28 @@
             </div>
           </div>
 
-          <!-- Collapsible Live Delay & Cooling Control right on Execution Board -->
+          <!-- Collapsible Live Delay & Multi-Tab Parallel Control right on Execution Board -->
           <div class="m3-card board-delay-drawer hidden" id="board-delay-panel">
             <div class="delay-inline-head">
               <div>
-                <strong>Pengaturan Delay Langsung (Berlaku Real-Time Tanpa Stop Antrean)</strong>
-                <small class="delay-hint">Ubah jeda antar grup atau matikan istirahat berkala (isi <code>0</code> pada Istirahat Tiap N Grup).</small>
+                <strong>Pengaturan Kecepatan &amp; Tab Paralel Langsung (Berlaku Real-Time)</strong>
+                <small class="delay-hint">Ubah jumlah tab paralel (1–5) atau jeda tanpa perlu menghentikan antrean.</small>
               </div>
               <div class="chip-row">
-                <button type="button" class="mini-chip" data-delay-preset="fast">Cepat (5–10 dtk, Tanpa Istirahat)</button>
+                <button type="button" class="mini-chip chip-accent" data-delay-preset="turbo5">Super Cepat (5 Tab, 5–10 dtk)</button>
+                <button type="button" class="mini-chip" data-delay-preset="fast">Cepat (1 Tab, 5–10 dtk)</button>
                 <button type="button" class="mini-chip" data-delay-preset="balanced">Sedang (20–45 dtk)</button>
                 <button type="button" class="mini-chip" data-delay-preset="safe">Aman (55–110 dtk)</button>
+              </div>
+            </div>
+            <div class="concurrency-row">
+              <span class="concurrency-label">Proses Paralel Bersamaan (Maks 5 Tab/Window):</span>
+              <div class="concurrency-pills" data-concurrency-picker="board" role="group" aria-label="Jumlah Tab Paralel Langsung">
+                <button type="button" class="conc-pill active" data-conc="1">1 Tab</button>
+                <button type="button" class="conc-pill" data-conc="2">2 Tab</button>
+                <button type="button" class="conc-pill" data-conc="3">3 Tab</button>
+                <button type="button" class="conc-pill" data-conc="4">4 Tab</button>
+                <button type="button" class="conc-pill" data-conc="5">5 Tab</button>
               </div>
             </div>
             <div class="delay-fields-row">
@@ -417,7 +439,7 @@
               <div style="display:flex;align-items:flex-end;gap:8px;">
                 <button type="button" class="btn btn-primary btn-sm" id="btn-apply-board-delay" style="height:38px;padding:0 18px;">
                   <span class="material-symbols-rounded" aria-hidden="true">check</span>
-                  Terapkan Delay
+                  Terapkan
                 </button>
               </div>
             </div>
@@ -768,6 +790,16 @@
                 <select id="set-default-mode" class="m3-select">
                   <option value="autofill">Auto-Fill (Klik Manual)</option>
                   <option value="autopost">Full Auto-Post</option>
+                </select>
+              </label>
+              <label class="field-item span-2">
+                <span>Proses Paralel Bersamaan (Maks 5 Tab/Window)</span>
+                <select id="set-max-tabs" class="m3-select">
+                  <option value="1">1 Tab (Berurutan / Paling Aman)</option>
+                  <option value="2">2 Tab Bersamaan (2x Lebih Cepat)</option>
+                  <option value="3">3 Tab Bersamaan (3x Lebih Cepat)</option>
+                  <option value="4">4 Tab Bersamaan (4x Lebih Cepat)</option>
+                  <option value="5">5 Tab Bersamaan (Maksimal / Tercepat)</option>
                 </select>
               </label>
             </div>

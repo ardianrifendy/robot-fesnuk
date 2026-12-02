@@ -1417,6 +1417,75 @@ input[type="radio"]:focus-visible {
   align-items: end;
 }
 
+.concurrency-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #ffffff;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+}
+
+.concurrency-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.concurrency-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.conc-pill {
+  appearance: none;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-card-subtle);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.conc-pill:hover {
+  border-color: var(--md-primary);
+  color: var(--md-primary);
+}
+
+.conc-pill.active {
+  background: var(--md-primary);
+  border-color: var(--md-primary);
+  color: #ffffff;
+}
+
+.conc-pill:focus-visible {
+  outline: 2.5px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+.mini-chip.chip-accent {
+  background: var(--md-primary-container);
+  border-color: #aebcf5;
+  color: var(--md-on-primary-container);
+  font-weight: 700;
+}
+
+.mini-chip.chip-accent:hover {
+  background: var(--md-primary);
+  border-color: var(--md-primary);
+  color: #ffffff;
+}
+
 /* ── Floating Center-Bottom Wait / Cooling Break Pill Bar ──────────────── */
 .wait-floating-bar {
   position: fixed;
@@ -1910,7 +1979,7 @@ input[type="radio"]:focus-visible {
   font-size: 0.84rem;
 }
 
-/* Column 2 Full-Height Card with Full Unclamped Text (Zero Empty Space!) */
+/* Column 2 Full-Height Card (1 active) OR Compact Multi-Tab List (2-5 active) */
 .col-processing .queue-card,
 .process-standby-card {
   flex: 1;
@@ -1922,6 +1991,31 @@ input[type="radio"]:focus-visible {
   flex-direction: column;
   gap: 11px;
   box-shadow: 0 6px 18px rgba(67, 100, 224, 0.1);
+}
+
+#col-body-processing.multi-processing {
+  max-height: 540px;
+  overflow-y: auto;
+  padding-right: 4px;
+  gap: 10px;
+}
+
+#col-body-processing.multi-processing .queue-card {
+  flex: 0 0 auto;
+  padding: 13px 14px;
+  gap: 8px;
+}
+
+#col-body-processing.multi-processing .qcard-snippet-wrap {
+  flex: 0 0 auto;
+  max-height: none;
+  padding: 8px 10px;
+}
+
+#col-body-processing.multi-processing .qcard-snippet-text {
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 
 .col-processing .qcard-snippet-wrap,

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +11,12 @@ const {
   cleanGroupName,
   normalizeGroupUrl,
 } = await import('../src/storage.js');
+
+after(() => {
+  if (fs.existsSync(DATA_DIR)) {
+    fs.rmSync(DATA_DIR, { recursive: true, force: true });
+  }
+});
 const {
   estimateSpintaxCombinations,
   expandSpintax,
@@ -107,10 +113,6 @@ test('Server REST API + Card-by-Card Queue Runner handles Smart Dedup and Single
 
   t.after(async () => {
     await new Promise((resolve) => httpServer.close(resolve));
-    // Clean test data directory so user starts with a clean slate
-    if (fs.existsSync(DATA_DIR)) {
-      fs.rmSync(DATA_DIR, { recursive: true, force: true });
-    }
   });
 
   // 1. Check bootstrap
@@ -200,4 +202,139 @@ test('Server REST API + Card-by-Card Queue Runner handles Smart Dedup and Single
   assert.ok(retriedState);
   assert.equal(retriedState.counts.done, 3);
   assert.equal(retriedState.counts.failed, 0);
+});
+
+test('Queue Runner executes up to maxConcurrentTabs group cards in parallel after solo Marketplace Smart Dedup', async (t) => {
+  let inFlight = 0;
+  let peakDuringMarketplace = 0;
+  let peakGroupConcurrent = 0;
+  const executedCardIds = [];
+
+  const { httpServer } = createAppServer({
+    customExecutor: async (card, { onStep }) => {
+      inFlight += 1;
+      executedCardIds.push(card.id);
+      if (card.type === 'marketplace') {
+        peakDuringMarketplace = Math.max(peakDuringMarketplace, inFlight);
+      } else {
+        peakGroupConcurrent = Math.max(peakGroupConcurrent, inFlight);
+      }
+
+      onStep({ percent: 55, label: `Paralel aktif (${inFlight} tab)...` });
+      await new Promise((r) => setTimeout(r, 75));
+      inFlight -= 1;
+
+      if (card.type === 'marketplace') {
+        return {
+          status: 'done',
+          modeUsed: 'marketplace',
+          sharedGroupNames: ['Grup Paralel 1'],
+          sharedCount: 1,
+          postUrl: 'https://www.facebook.com/marketplace/item/parallel-1',
+          message: 'Terbit di Marketplace + 1 grup cross-post.',
+        };
+      }
+
+      return {
+        status: 'done',
+        modeUsed: 'group_discussion',
+        postUrl: card.targetUrl,
+        message: 'Berhasil diposting paralel.',
+      };
+    },
+  });
+
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = httpServer.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  t.after(async () => {
+    await new Promise((resolve) => httpServer.close(resolve));
+  });
+
+  // Verify upper clamp at 5, then configure 3 concurrent tabs
+  const clampedRes = await fetch(`${base}/api/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ maxConcurrentTabs: 9 }),
+  }).then((r) => r.json());
+  assert.equal(clampedRes.ok, true);
+  assert.equal(clampedRes.data.maxConcurrentTabs, 5);
+
+  const set3Res = await fetch(`${base}/api/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ maxConcurrentTabs: 3 }),
+  }).then((r) => r.json());
+  assert.equal(set3Res.ok, true);
+  assert.equal(set3Res.data.maxConcurrentTabs, 3);
+
+  // Create a product and 5 distinct groups
+  const fd = new FormData();
+  fd.append('title', 'iPhone 16 Pro Paralel Test');
+  fd.append('price', '19500000');
+  fd.append('condition', 'new');
+  fd.append('location', 'Gresik');
+  fd.append('description', 'Unit baru segel');
+  const prodRes = await fetch(`${base}/api/products`, { method: 'POST', body: fd }).then((r) => r.json());
+  assert.equal(prodRes.ok, true);
+
+  const grpRes = await fetch(`${base}/api/groups/manual`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      rawLinks: [
+        'Grup Paralel 1 | https://www.facebook.com/groups/paralel1',
+        'Grup Paralel 2 | https://www.facebook.com/groups/paralel2',
+        'Grup Paralel 3 | https://www.facebook.com/groups/paralel3',
+        'Grup Paralel 4 | https://www.facebook.com/groups/paralel4',
+        'Grup Paralel 5 | https://www.facebook.com/groups/paralel5',
+      ].join('\n'),
+    }),
+  }).then((r) => r.json());
+  assert.equal(grpRes.ok, true);
+  const parallelGroupIds = grpRes.data.groupStore.groups
+    .filter((g) => g.name.startsWith('Grup Paralel'))
+    .map((g) => g.id);
+  assert.equal(parallelGroupIds.length, 5);
+
+  // Prepare 6-card board (1 Marketplace + 5 Groups)
+  const prepRes = await fetch(`${base}/api/queue/prepare`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accountId: 'akun-utama',
+      productId: prodRes.data.id,
+      scope: 'both',
+      groupIds: parallelGroupIds,
+      executionMode: 'autopost',
+      respectCooldown: false,
+    }),
+  }).then((r) => r.json());
+  assert.equal(prepRes.ok, true);
+  assert.equal(prepRes.data.maxConcurrentTabs, 3);
+  assert.equal(prepRes.data.counts.total, 6);
+
+  await fetch(`${base}/api/queue/start`, { method: 'POST' });
+
+  let finalState = null;
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    const snap = await fetch(`${base}/api/bootstrap`).then((r) => r.json());
+    if (snap.data.queue.status === 'completed') {
+      finalState = snap.data.queue;
+      break;
+    }
+  }
+
+  assert.ok(finalState, 'Parallel queue should reach completed state');
+  assert.equal(peakDuringMarketplace, 1, 'Marketplace card must run solo first for Smart Dedup');
+  assert.ok(
+    peakGroupConcurrent >= 2 && peakGroupConcurrent <= 3,
+    `Expected 2..3 concurrent group workers, got ${peakGroupConcurrent}`
+  );
+  assert.equal(finalState.counts.done, 5); // 1 Marketplace + 4 non-deduped groups
+  assert.equal(finalState.counts.skipped, 1); // Grup Paralel 1 auto-skipped via Smart Dedup
+  assert.equal(finalState.counts.failed, 0);
+  assert.equal(executedCardIds.length, new Set(executedCardIds).size, 'No card should execute twice');
 });

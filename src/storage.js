@@ -20,6 +20,7 @@ const FILES = {
 
 export const DEFAULT_SETTINGS = {
   executionMode: 'autofill', // 'autofill' | 'autopost'
+  maxConcurrentTabs: 1, // 1..5 parallel tabs/windows
   delayActionMinMs: 1400,
   delayActionMaxMs: 3200,
   delayGroupMinSec: 55,
@@ -95,10 +96,12 @@ function readJson(filePath, fallback) {
   }
 }
 
+let atomicWriteSeq = 0;
+
 function writeJsonAtomic(filePath, data) {
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.${++atomicWriteSeq}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
   fs.renameSync(tmp, filePath);
 }
@@ -115,6 +118,7 @@ export function updateSettings(patch) {
   const next = {
     ...current,
     executionMode: patch.executionMode === 'autopost' ? 'autopost' : patch.executionMode === 'autofill' ? 'autofill' : current.executionMode,
+    maxConcurrentTabs: clampInt(patch.maxConcurrentTabs, 1, 5, current.maxConcurrentTabs ?? 1),
     delayActionMinMs: clampInt(patch.delayActionMinMs, 500, 30000, current.delayActionMinMs),
     delayActionMaxMs: clampInt(patch.delayActionMaxMs, 800, 60000, current.delayActionMaxMs),
     delayGroupMinSec: clampInt(patch.delayGroupMinSec, 5, 3600, current.delayGroupMinSec),

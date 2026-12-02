@@ -110,6 +110,7 @@ export function createAppServer({ customExecutor = null } = {}) {
   // ── Settings ───────────────────────────────────────────────────────
   app.put('/api/settings', (req, res) => {
     const updated = updateSettings(req.body || {});
+    runner.onSettingsUpdated();
     res.json({ ok: true, data: updated });
   });
 
