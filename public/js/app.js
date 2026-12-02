@@ -1594,18 +1594,29 @@ function buildKanbanCard(card) {
   }
 
   if (card.column === 'finished') {
-    if (card.postUrl) {
+    const urlToOpen = card.postUrl || card.targetUrl;
+    if (urlToOpen) {
       actions.push(
         el(
-          'a',
+          'button',
           {
-            href: card.postUrl,
-            target: '_blank',
-            rel: 'noopener noreferrer',
+            type: 'button',
             className: 'btn btn-outlined btn-sm',
-            style: 'text-decoration:none;',
+            title: 'Buka halaman grup ini langsung di jendela Chrome akun bot',
+            onClick: async () => {
+              const accId = state.queue?.accountId || state.selectedAccountId || 'akun-utama';
+              try {
+                await api(`/api/accounts/${encodeURIComponent(accId)}/open-url`, {
+                  method: 'POST',
+                  body: { url: urlToOpen },
+                });
+                showToast(`Membuka "${card.targetName}" di Chrome...`);
+              } catch (err) {
+                showToast(err.message, true);
+              }
+            },
           },
-          [icon('open_in_new'), 'Buka']
+          [icon('open_in_browser'), 'Buka Chrome']
         )
       );
     }

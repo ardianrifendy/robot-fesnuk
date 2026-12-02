@@ -247,48 +247,116 @@ async function getActiveFormContainer(page) {
 }
 
 /**
+ * Find a visible button matching `nameRegex` whose visible `innerText` is ALSO non-empty
+ * (avoids Facebook's off-slide carousel ghost buttons that keep `aria-label="Berikutnya"` with empty `innerText`).
+ */
+async function findVisibleNonEmptyButton(root, nameRegex) {
+  const candidates = root.getByRole('button', { name: nameRegex });
+  const count = await candidates.count().catch(() => 0);
+  for (let i = 0; i < count; i++) {
+    const btn = candidates.nth(i);
+    if (!(await btn.isVisible().catch(() => false))) continue;
+    const txt = ((await btn.innerText().catch(() => '')) || '').trim();
+    if (txt.length > 0 && nameRegex.test(txt)) {
+      return btn;
+    }
+  }
+  return null;
+}
+
+/**
+ * Wait until Facebook's skeleton `<div role="dialog" aria-label="Memuat...">` finishes loading
+ * and real content appears inside the active dialog.
+ */
+async function waitDialogFinishedLoading(page, timeoutMs = 18000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const state = await page
+      .evaluate(() => {
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(
+          (d) => d.getBoundingClientRect().width > 50 && d.getBoundingClientRect().height > 50
+        );
+        if (dialogs.length === 0) return { ready: false, ariaLabel: null };
+        const top = dialogs[dialogs.length - 1];
+        const aria = (top.getAttribute('aria-label') || '').trim();
+        const isLoading = /^(Memuat|Loading)/i.test(aria);
+        const textLen = (top.innerText || '').trim().length;
+        const inputCount = top.querySelectorAll('input, textarea, [role="combobox"]').length;
+        return {
+          ready: !isLoading && (textLen > 15 || inputCount > 0),
+          ariaLabel: aria,
+        };
+      })
+      .catch(() => ({ ready: false }));
+
+    if (state.ready) return state;
+    await sleep(400);
+  }
+  return { ready: false };
+}
+
+/**
  * Reliably select "Barang dijual" ("Item for sale") on the "Buat tawaran baru -> Pilih jenis tawaran" modal.
+ * Verified against live Facebook Comet DOM (`aria-label="Memuat..."` -> `aria-label="Buat tawaran baru"` -> `aria-label="Barang dijual"`).
  */
 async function selectItemForSaleType(page, settings) {
-  const dialog = page.getByRole('dialog').last();
-  await dialog.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+  const loaded = await waitDialogFinishedLoading(page, 18000);
+  if (!loaded.ready) return;
 
   const isTypePickerOpen = async () => {
-    const activeDlg = await getActiveFormContainer(page);
-    const headingVisible = await activeDlg
-      .getByText(RX.listingTypeHeading)
-      .first()
-      .isVisible()
+    return page
+      .evaluate(() => {
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(
+          (d) => d.getBoundingClientRect().width > 50
+        );
+        const top = dialogs[dialogs.length - 1];
+        if (!top) return false;
+        const aria = (top.getAttribute('aria-label') || '').trim();
+        const text = (top.innerText || '').replace(/\s+/g, ' ');
+        if (
+          /Buat tawaran baru|Create new listing/i.test(aria) &&
+          /Pilih jenis tawaran|Choose listing type|Barang dijual|Item for sale/i.test(text)
+        ) {
+          return true;
+        }
+        const visibleTextInputs = Array.from(top.querySelectorAll('input[type="text"], textarea')).filter(
+          (i) => i.getBoundingClientRect().width > 30
+        );
+        return visibleTextInputs.length === 0 && /Barang dijual|Item for sale/i.test(text);
+      })
       .catch(() => false);
-    if (headingVisible) return true;
-
-    // Also treat as type picker if "Barang dijual" card text is visible and no text input exists yet
-    const cardLabelVisible = await activeDlg
-      .getByText(/^(Barang dijual|Item for sale)$/i)
-      .first()
-      .isVisible()
-      .catch(() => false);
-    if (!cardLabelVisible) return false;
-    const textInputCount = await activeDlg.locator('input:not([type="hidden"]):not([type="file"])').count().catch(() => 0);
-    return textInputCount === 0;
   };
 
   if (!(await isTypePickerOpen())) {
     return;
   }
 
-  const waitTransitionOutOfPicker = async (maxWaitMs = 4000) => {
+  const waitTransitionToItemForm = async (maxWaitMs = 10000) => {
     const start = Date.now();
     while (Date.now() - start < maxWaitMs) {
-      if (!(await isTypePickerOpen())) return true;
-      await sleep(400);
+      const inForm = await page
+        .evaluate(() => {
+          const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(
+            (d) => d.getBoundingClientRect().width > 50
+          );
+          const top = dialogs[dialogs.length - 1];
+          if (!top) return false;
+          const aria = (top.getAttribute('aria-label') || '').trim();
+          if (/^(Memuat|Loading)/i.test(aria)) return false;
+          const visibleInputs = Array.from(
+            top.querySelectorAll('input[type="text"], textarea, [role="combobox"]')
+          ).filter((el) => el.getBoundingClientRect().width > 40);
+          return visibleInputs.length >= 2;
+        })
+        .catch(() => false);
+      if (inForm) return true;
+      await sleep(350);
     }
-    return !(await isTypePickerOpen());
+    return false;
   };
 
   const activeDlg = await getActiveFormContainer(page);
 
-  // Strategy 1: Visible [role="button"] or link card inside the modal matching "Barang dijual"
   const roleCards = activeDlg
     .locator('[role="button"], a[role="link"], a')
     .filter({ hasText: RX.itemForSaleCard });
@@ -299,34 +367,20 @@ async function selectItemForSaleType(page, settings) {
     const txt = ((await card.innerText().catch(() => '')) || '').trim();
     if (/Barang Anda|Your items/i.test(txt)) continue;
     await card.scrollIntoViewIfNeeded().catch(() => {});
-    await card.click({ timeout: 4000 }).catch(() => {});
-    if (await waitTransitionOutOfPicker(3200)) {
-      await humanPause(settings, 0.8);
+    await card.click({ timeout: 5000 }).catch(() => {});
+    if (await waitTransitionToItemForm(8000)) {
+      await humanPause(settings, 0.6);
       return;
     }
   }
 
-  // Strategy 2: Exact visible text node "Barang dijual" / "Item for sale" + coordinate click fallback
-  const exactLabels = activeDlg.getByText(/^(Barang dijual|Item for sale|Satu barang|Single item)$/i);
-  const lCount = await exactLabels.count().catch(() => 0);
-  for (let i = 0; i < lCount; i++) {
-    const lbl = exactLabels.nth(i);
-    if (!(await lbl.isVisible().catch(() => false))) continue;
-    await lbl.scrollIntoViewIfNeeded().catch(() => {});
-    await lbl.click({ timeout: 3500 }).catch(() => {});
-    if (await waitTransitionOutOfPicker(2800)) {
-      await humanPause(settings, 0.8);
-      return;
-    }
-
-    // Strategy 3: Real hardware mouse click on the center of the card bounding box
-    const box = await lbl.boundingBox().catch(() => null);
+  const exactLbl = activeDlg.getByText(/^(Barang dijual|Item for sale)$/i).first();
+  if (await exactLbl.isVisible().catch(() => false)) {
+    const box = await exactLbl.boundingBox().catch(() => null);
     if (box) {
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      if (await waitTransitionOutOfPicker(3500)) {
-        await humanPause(settings, 0.8);
-        return;
-      }
+      await waitTransitionToItemForm(8000);
+      await humanPause(settings, 0.6);
     }
   }
 }
@@ -343,25 +397,29 @@ async function executeBuySellGroupPost(
   });
 
   await sellBtn.click();
-  await humanPause(settings, 1.1);
+  await sleep(600);
 
   await selectItemForSaleType(page, settings);
+  await waitDialogFinishedLoading(page, 12000);
 
   let formDialog = await getActiveFormContainer(page);
+
+  // Wait for visible text input (e.g., Judul) rather than `.first()` which hits hidden 0x0 file `<label>`!
   await formDialog
-    .locator('input, textarea, [role="combobox"]')
+    .locator('input[type="text"], [role="combobox"]')
     .first()
-    .waitFor({ state: 'attached', timeout: 10000 })
+    .waitFor({ state: 'visible', timeout: 12000 })
     .catch(() => {});
 
+  // Upload ONLY to image file input (live DOM has index 0 = `accept="image/*"`, index 1 = `accept="video/*"`)
   if (photoPaths.length > 0) {
-    let fileInput = formDialog.locator('input[type="file"][accept*="image" i], input[type="file"]').first();
+    let fileInput = formDialog.locator('input[type="file"][accept*="image" i]').first();
     if ((await fileInput.count().catch(() => 0)) === 0) {
-      fileInput = page.locator('input[type="file"][accept*="image" i], input[type="file"]').last();
+      fileInput = formDialog.locator('input[type="file"]').first();
     }
     if ((await fileInput.count().catch(() => 0)) > 0) {
       await fileInput.setInputFiles(photoPaths);
-      await humanPause(settings, 1.8);
+      await humanPause(settings, 1.5);
     }
   }
 
@@ -437,21 +495,25 @@ async function executeBuySellGroupPost(
     }
   }
 
-  // 7. Advance multi-step "Berikutnya" wizard (up to 3 steps: Details -> Location/Delivery -> List in more places)
+  // 7. Advance multi-step "Berikutnya" wizard.
+  // Verified in live DOM (`step3AfterNext`): Step 2's hidden slide keeps an empty-text `aria-label="Berikutnya"`
+  // in DOM while Step 3 ("Bagikan ke lebih banyak tempat") renders visible `aria-label="Posting"` (`text="Posting"`).
+  // Therefore, always prefer an active visible Publish/Posting button with non-empty visible text, and only click
+  // `Berikutnya` when its visible innerText is non-empty!
   for (let stepTry = 0; stepTry < 3; stepTry++) {
     formDialog = await getActiveFormContainer(page);
 
-    const readyPublish = await findVisibleButton(formDialog, RX.publishMarketplaceBtn);
+    const readyPublish = await findVisibleNonEmptyButton(formDialog, RX.publishMarketplaceBtn);
     if (readyPublish) {
       const pubDisabled = await readyPublish.getAttribute('aria-disabled').catch(() => null);
       if (pubDisabled !== 'true') break;
     }
 
-    const nextBtn = await findVisibleButton(formDialog, RX.nextBtn);
+    const nextBtn = await findVisibleNonEmptyButton(formDialog, RX.nextBtn);
     if (!nextBtn) break;
 
-    // Wait briefly if photo upload is still unlocking the Berikutnya button
-    for (let w = 0; w < 8; w++) {
+    // Wait up to 6s if uploaded photos are still unlocking the Berikutnya button
+    for (let w = 0; w < 12; w++) {
       const dis = await nextBtn.getAttribute('aria-disabled').catch(() => null);
       if (dis !== 'true') break;
       await sleep(500);
@@ -465,6 +527,7 @@ async function executeBuySellGroupPost(
     await nextBtn.scrollIntoViewIfNeeded().catch(() => {});
     await nextBtn.click();
     await humanPause(settings, 1.3);
+    await waitDialogFinishedLoading(page, 10000);
   }
 
   if (executionMode === 'autofill') {
@@ -496,14 +559,14 @@ async function executeBuySellGroupPost(
     label: 'Menekan tombol Posting pada form Jual-Beli...',
   });
 
-  // Wait up to 9s for a visible & enabled Publish/Post button inside the active dialog/form
+  // Wait up to 10s for a visible & enabled Publish/Posting button inside the active dialog/form
   let publishBtn = null;
   const pubStart = Date.now();
-  while (Date.now() - pubStart < 9000) {
+  while (Date.now() - pubStart < 10000) {
     formDialog = await getActiveFormContainer(page);
     const candidate =
-      (await findVisibleButton(formDialog, RX.publishMarketplaceBtn)) ||
-      (await findVisibleButton(page, RX.publishMarketplaceBtn));
+      (await findVisibleNonEmptyButton(formDialog, RX.publishMarketplaceBtn)) ||
+      (await findVisibleButton(formDialog, RX.publishMarketplaceBtn));
     if (candidate) {
       const dis = await candidate.getAttribute('aria-disabled').catch(() => null);
       if (dis !== 'true') {
@@ -511,7 +574,7 @@ async function executeBuySellGroupPost(
         break;
       }
     }
-    await sleep(500);
+    await sleep(450);
   }
 
   if (!publishBtn) {
