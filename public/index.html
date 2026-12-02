@@ -492,7 +492,10 @@
                   <span class="col-dot dot-processing"></span>
                   <h3>2. Sedang Diproses</h3>
                 </div>
-                <span class="col-counter" id="col-count-processing">0</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" class="stack-toggle-btn hidden" id="btn-toggle-processing-stack" aria-pressed="true"></button>
+                  <span class="col-counter" id="col-count-processing">0</span>
+                </div>
               </div>
               <div class="kanban-cards" id="col-body-processing"></div>
             </div>

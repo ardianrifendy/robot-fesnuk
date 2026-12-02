@@ -42,6 +42,7 @@ const state = {
 
   // Stacked Deck & Inline Long-Text Reveal states
   queueStacked: true,
+  processingStacked: true,
   finishedStacked: true,
   historyStacked: true,
   groupsStacked: true,
@@ -1299,7 +1300,10 @@ function renderQueueBoard(qState) {
   }
 
   const queuedCards = qState.cards.filter((c) => c.column === 'queued');
-  const processingCards = qState.cards.filter((c) => c.column === 'processing');
+  const processingCards = qState.cards
+    .filter((c) => c.column === 'processing')
+    .slice()
+    .sort((a, b) => Number(Boolean(b.awaitingManualPublish)) - Number(Boolean(a.awaitingManualPublish)));
   const finishedCards = qState.cards
     .filter((c) => c.column === 'finished')
     .slice()
@@ -1322,7 +1326,7 @@ function renderQueueBoard(qState) {
   const queuedKey = `${state.queueStacked ? 1 : 0}|${queuedCards
     .map((c) => `${c.id}:${c.previewText}`)
     .join('~')}`;
-  const processingKey = `${qState.status}|${isMultiProc ? 'multi' : 'single'}|${queuedCards[0]?.id || 'none'}|${finishedCards.length > 0 ? 1 : 0}|${processingCards
+  const processingKey = `${qState.status}|${state.processingStacked ? 1 : 0}|${isMultiProc ? 'multi' : 'single'}|${queuedCards[0]?.id || 'none'}|${finishedCards.length > 0 ? 1 : 0}|${processingCards
     .map((c) => `${c.id}:${c.awaitingManualPublish ? 1 : 0}`)
     .join('~')}`;
   const finishedKey = `${state.finishedStacked ? 1 : 0}|${finishedCards
@@ -1368,14 +1372,33 @@ function renderQueueBoard(qState) {
   if (processingKey !== state.colRenderKeys.processing) {
     state.colRenderKeys.processing = processingKey;
     const colProcessing = document.getElementById('col-body-processing');
+    const procStackBtn = document.getElementById('btn-toggle-processing-stack');
     colProcessing.classList.toggle('multi-processing', isMultiProc);
     colProcessing.replaceChildren();
 
     if (processingCards.length > 0) {
-      processingCards.forEach((c) =>
-        colProcessing.append(buildKanbanCard(c, { isMultiProcessing: isMultiProc }))
-      );
+      renderStackedDeck({
+        container: colProcessing,
+        toggleBtn: procStackBtn,
+        items: processingCards,
+        isStacked: state.processingStacked,
+        onToggleStack: (val) => toggleProcessingStackMode(val),
+        buildFullItem: (c) => buildKanbanCard(c, { isMultiProcessing: isMultiProc }),
+        getPeekMeta: (c) => ({
+          title: `#${String(c.order).padStart(2, '0')} • ${c.targetName}`,
+          toneClass: '',
+          badgeEl: el('span', {
+            className: 'chip chip-periwinkle peek-percent-pill',
+            'data-peek-percent': c.id,
+            style: 'font-size:0.68rem;padding:2px 8px;',
+            text: `${c.percent || 10}%`,
+          }),
+        }),
+        moreNoun: 'proses aktif',
+      });
     } else if (queuedCards.length > 0) {
+      if (procStackBtn) procStackBtn.classList.add('hidden');
+      colProcessing.classList.remove('is-stacked');
       const nextCard = queuedCards[0];
       colProcessing.append(
         el('article', { className: 'process-standby-card' }, [
@@ -1419,6 +1442,8 @@ function renderQueueBoard(qState) {
         ])
       );
     } else {
+      if (procStackBtn) procStackBtn.classList.add('hidden');
+      colProcessing.classList.remove('is-stacked');
       colProcessing.append(
         el('div', { className: 'empty-col-placeholder' }, [
           icon(finishedCards.length > 0 ? 'verified' : 'hourglass_empty'),
@@ -1479,8 +1504,10 @@ function renderQueueBoard(qState) {
     }
   }
 
-  // In-Place Patching of dynamic step labels & progress bars (zero DOM node replacement on live ticks!)
+  // In-Place Patching of dynamic step labels, progress bars & stacked peek percentages (zero DOM rebuild on live ticks!)
   for (const card of qState.cards) {
+    const peekPctNode = document.querySelector(`[data-peek-percent="${card.id}"]`);
+    if (peekPctNode) setTextIfChanged(peekPctNode, `${card.percent || 10}%`);
     const cardNode = document.querySelector(`.queue-card[data-card-id="${card.id}"]`);
     if (!cardNode) continue;
     const statusTextNode = cardNode.querySelector('.qcard-status-text');
@@ -1510,6 +1537,12 @@ function renderQueueBoard(qState) {
 
 function toggleQueueStackMode(forceValue) {
   state.queueStacked = typeof forceValue === 'boolean' ? forceValue : !state.queueStacked;
+  if (state.queue) renderQueueBoard(state.queue);
+}
+
+function toggleProcessingStackMode(forceValue) {
+  state.processingStacked =
+    typeof forceValue === 'boolean' ? forceValue : !state.processingStacked;
   if (state.queue) renderQueueBoard(state.queue);
 }
 
@@ -2419,7 +2452,10 @@ function wireEvents() {
     .getElementById('btn-show-sidebar')
     .addEventListener('click', () => setSidebarCollapsed(false));
 
-  // Stack toggles across Finished, History, and Master Groups
+  // Stack toggles across Processing, Finished, History, and Master Groups
+  document
+    .getElementById('btn-toggle-processing-stack')
+    .addEventListener('click', () => toggleProcessingStackMode());
   document
     .getElementById('btn-toggle-finished-stack')
     .addEventListener('click', () => toggleFinishedStackMode());
