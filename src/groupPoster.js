@@ -1,7 +1,10 @@
 import {
   RX,
+  fillAutocompleteField,
+  fillDescriptionField,
   fillReactField,
   findFieldByLabel,
+  findVisibleButton,
   humanPause,
   selectCondition,
   sleep,
@@ -52,21 +55,23 @@ export async function postToGroupTarget(
     }
 
     // 1. Look for regular post button ("Tulis sesuatu" / "Buat postingan publik")
-    let writeBtn = page.getByRole('button', { name: RX.writePostBtn }).first();
-    let canWriteRegular = await writeBtn.isVisible({ timeout: 3000 }).catch(() => false);
+    let writeBtn = await findVisibleButton(page, RX.writePostBtn);
+    if (!writeBtn) {
+      await sleep(1500);
+      writeBtn = await findVisibleButton(page, RX.writePostBtn);
+    }
 
     // 2. If not immediately visible, try switching to the "Diskusi" tab
-    if (!canWriteRegular) {
+    if (!writeBtn) {
       const discTab = page.locator('a[role="tab"], div[role="tab"]').filter({ hasText: RX.discussionTab }).first();
-      if (await discTab.isVisible({ timeout: 2200 }).catch(() => false)) {
+      if (await discTab.isVisible({ timeout: 1800 }).catch(() => false)) {
         await discTab.click().catch(() => {});
         await humanPause(settings, 1.1);
-        writeBtn = page.getByRole('button', { name: RX.writePostBtn }).first();
-        canWriteRegular = await writeBtn.isVisible({ timeout: 2800 }).catch(() => false);
+        writeBtn = await findVisibleButton(page, RX.writePostBtn);
       }
     }
 
-    if (canWriteRegular) {
+    if (writeBtn) {
       return await executeRegularGroupPost(page, {
         writeBtn,
         group,
@@ -79,11 +84,14 @@ export async function postToGroupTarget(
       });
     }
 
-    // 3. Check if this is a Buy & Sell group ("Jual Sesuatu")
-    const sellBtn = page.getByRole('button', { name: RX.sellSomethingBtn }).first();
-    const canSell = await sellBtn.isVisible({ timeout: 3000 }).catch(() => false);
+    // 3. Check if this is a Buy & Sell group ("Jual Sesuatu" / "Buat tawaran")
+    let sellBtn = await findVisibleButton(page, RX.sellSomethingBtn);
+    if (!sellBtn) {
+      await sleep(1200);
+      sellBtn = await findVisibleButton(page, RX.sellSomethingBtn);
+    }
 
-    if (canSell) {
+    if (sellBtn) {
       return await executeBuySellGroupPost(page, {
         sellBtn,
         group,
@@ -227,6 +235,102 @@ async function executeRegularGroupPost(
   };
 }
 
+async function getActiveFormContainer(page) {
+  const dialogs = page.getByRole('dialog');
+  const dCount = await dialogs.count().catch(() => 0);
+  for (let i = dCount - 1; i >= 0; i--) {
+    if (await dialogs.nth(i).isVisible().catch(() => false)) {
+      return dialogs.nth(i);
+    }
+  }
+  return page.locator('[role="form"], [role="main"]').first();
+}
+
+/**
+ * Reliably select "Barang dijual" ("Item for sale") on the "Buat tawaran baru -> Pilih jenis tawaran" modal.
+ */
+async function selectItemForSaleType(page, settings) {
+  const dialog = page.getByRole('dialog').last();
+  await dialog.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+
+  const isTypePickerOpen = async () => {
+    const activeDlg = await getActiveFormContainer(page);
+    const headingVisible = await activeDlg
+      .getByText(RX.listingTypeHeading)
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (headingVisible) return true;
+
+    // Also treat as type picker if "Barang dijual" card text is visible and no text input exists yet
+    const cardLabelVisible = await activeDlg
+      .getByText(/^(Barang dijual|Item for sale)$/i)
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (!cardLabelVisible) return false;
+    const textInputCount = await activeDlg.locator('input:not([type="hidden"]):not([type="file"])').count().catch(() => 0);
+    return textInputCount === 0;
+  };
+
+  if (!(await isTypePickerOpen())) {
+    return;
+  }
+
+  const waitTransitionOutOfPicker = async (maxWaitMs = 4000) => {
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      if (!(await isTypePickerOpen())) return true;
+      await sleep(400);
+    }
+    return !(await isTypePickerOpen());
+  };
+
+  const activeDlg = await getActiveFormContainer(page);
+
+  // Strategy 1: Visible [role="button"] or link card inside the modal matching "Barang dijual"
+  const roleCards = activeDlg
+    .locator('[role="button"], a[role="link"], a')
+    .filter({ hasText: RX.itemForSaleCard });
+  const rCount = await roleCards.count().catch(() => 0);
+  for (let i = 0; i < rCount; i++) {
+    const card = roleCards.nth(i);
+    if (!(await card.isVisible().catch(() => false))) continue;
+    const txt = ((await card.innerText().catch(() => '')) || '').trim();
+    if (/Barang Anda|Your items/i.test(txt)) continue;
+    await card.scrollIntoViewIfNeeded().catch(() => {});
+    await card.click({ timeout: 4000 }).catch(() => {});
+    if (await waitTransitionOutOfPicker(3200)) {
+      await humanPause(settings, 0.8);
+      return;
+    }
+  }
+
+  // Strategy 2: Exact visible text node "Barang dijual" / "Item for sale" + coordinate click fallback
+  const exactLabels = activeDlg.getByText(/^(Barang dijual|Item for sale|Satu barang|Single item)$/i);
+  const lCount = await exactLabels.count().catch(() => 0);
+  for (let i = 0; i < lCount; i++) {
+    const lbl = exactLabels.nth(i);
+    if (!(await lbl.isVisible().catch(() => false))) continue;
+    await lbl.scrollIntoViewIfNeeded().catch(() => {});
+    await lbl.click({ timeout: 3500 }).catch(() => {});
+    if (await waitTransitionOutOfPicker(2800)) {
+      await humanPause(settings, 0.8);
+      return;
+    }
+
+    // Strategy 3: Real hardware mouse click on the center of the card bounding box
+    const box = await lbl.boundingBox().catch(() => null);
+    if (box) {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      if (await waitTransitionOutOfPicker(3500)) {
+        await humanPause(settings, 0.8);
+        return;
+      }
+    }
+  }
+}
+
 async function executeBuySellGroupPost(
   page,
   { sellBtn, group, variant, photoPaths, executionMode, settings, onStep, waitForManualConfirm }
@@ -234,24 +338,27 @@ async function executeBuySellGroupPost(
   onStep?.({
     step: 2,
     total: 4,
-    percent: 45,
-    label: 'Membuka form Jual Sesuatu (Barang dijual)...',
+    percent: 40,
+    label: 'Membuka Jual Sesuatu & memilih jenis tawaran "Barang dijual"...',
   });
 
   await sellBtn.click();
-  await humanPause(settings, 1.2);
+  await humanPause(settings, 1.1);
 
-  const itemCard = page.locator('span, div').filter({ hasText: RX.itemForSaleCard }).first();
-  if (await itemCard.isVisible({ timeout: 5000 }).catch(() => false)) {
-    await itemCard.click();
-    await humanPause(settings, 1.4);
-  }
+  await selectItemForSaleType(page, settings);
 
-  const formDialog = page.getByRole('dialog').last();
-  await formDialog.waitFor({ state: 'visible', timeout: 10000 });
+  let formDialog = await getActiveFormContainer(page);
+  await formDialog
+    .locator('input, textarea, [role="combobox"]')
+    .first()
+    .waitFor({ state: 'attached', timeout: 10000 })
+    .catch(() => {});
 
   if (photoPaths.length > 0) {
-    const fileInput = formDialog.locator('input[type="file"]').first();
+    let fileInput = formDialog.locator('input[type="file"][accept*="image" i], input[type="file"]').first();
+    if ((await fileInput.count().catch(() => 0)) === 0) {
+      fileInput = page.locator('input[type="file"][accept*="image" i], input[type="file"]').last();
+    }
     if ((await fileInput.count().catch(() => 0)) > 0) {
       await fileInput.setInputFiles(photoPaths);
       await humanPause(settings, 1.8);
@@ -261,32 +368,103 @@ async function executeBuySellGroupPost(
   onStep?.({
     step: 3,
     total: 4,
-    percent: 72,
-    label: 'Mengisi Judul, Harga, Kondisi & Keterangan Jual-Beli...',
+    percent: 70,
+    label: 'Mengisi Judul, Harga, Kategori, Kondisi & Keterangan...',
   });
 
-  const titleInput = await findFieldByLabel(formDialog, RX.titleLabel, 'input');
+  formDialog = await getActiveFormContainer(page);
+
+  // 1. Title ("Judul" or "Apa yang Anda jual?")
+  let titleInput = await findFieldByLabel(formDialog, RX.titleLabel, 'input');
+  if (!titleInput) {
+    // Fallback: first visible text input inside formDialog that isn't Search/Price/Location/Category
+    const textInputs = formDialog.locator('input[type="text"], input:not([type])');
+    const tCount = await textInputs.count().catch(() => 0);
+    for (let i = 0; i < tCount; i++) {
+      const inp = textInputs.nth(i);
+      if (!(await inp.isVisible().catch(() => false))) continue;
+      const meta = `${(await inp.getAttribute('aria-label').catch(() => '')) || ''} ${(await inp.getAttribute('placeholder').catch(() => '')) || ''}`;
+      if (!/Cari|Search|Harga|Price|Lokasi|Location|Kategori|Category/i.test(meta)) {
+        titleInput = inp;
+        break;
+      }
+    }
+  }
   if (titleInput) await fillReactField(titleInput, variant.title, settings);
 
+  // 2. Price ("Harga")
   const priceInput = await findFieldByLabel(formDialog, RX.priceLabel, 'input');
   if (priceInput) await fillReactField(priceInput, variant.priceDigits, settings);
 
-  await selectCondition(page, formDialog, variant.conditionKey, settings).catch(() => false);
-
-  const expander = formDialog.locator('span, div').filter({ hasText: RX.moreDetailsBtn }).first();
-  if (await expander.isVisible({ timeout: 2000 }).catch(() => false)) {
-    await expander.click().catch(() => {});
-    await humanPause(settings, 0.7);
+  // 3. Category ("Kategori") if required/present in this group's Buy-Sell form
+  const hasCategoryField = await formDialog
+    .getByText(RX.categoryLabel)
+    .first()
+    .isVisible({ timeout: 1000 })
+    .catch(() => false);
+  if (hasCategoryField) {
+    await fillAutocompleteField(
+      page,
+      formDialog,
+      RX.categoryLabel,
+      variant.category || 'Elektronik',
+      settings
+    ).catch(() => false);
   }
 
-  const descInput = await findFieldByLabel(formDialog, RX.descriptionLabel, 'textarea, input');
-  if (descInput) await fillReactField(descInput, variant.description, settings);
+  // 4. Condition ("Kondisi")
+  await selectCondition(page, formDialog, variant.conditionKey, settings).catch(() => false);
 
-  // Click Berikutnya if multi-step dialog appears
-  const nextBtn = formDialog.getByRole('button', { name: RX.nextBtn }).first();
-  if (await nextBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
+  // 5. Expand "Detail selengkapnya" if collapsed, then fill Description ("Keterangan")
+  const expanders = formDialog.locator('[role="button"], span, div').filter({ hasText: RX.moreDetailsBtn });
+  const expCount = await expanders.count().catch(() => 0);
+  for (let i = 0; i < expCount; i++) {
+    if (await expanders.nth(i).isVisible().catch(() => false)) {
+      await expanders.nth(i).click().catch(() => {});
+      await humanPause(settings, 0.6);
+      break;
+    }
+  }
+
+  await fillDescriptionField(formDialog, variant.description, settings);
+
+  // 6. Location ("Lokasi") — fill if empty so required Location never blocks "Berikutnya"
+  const locInput = await findFieldByLabel(formDialog, RX.locationLabel, 'input');
+  if (locInput && (await locInput.isVisible().catch(() => false))) {
+    const currentLoc = ((await locInput.inputValue().catch(() => '')) || '').trim();
+    if (!currentLoc && variant.location) {
+      await fillAutocompleteField(page, formDialog, RX.locationLabel, variant.location, settings).catch(() => false);
+    }
+  }
+
+  // 7. Advance multi-step "Berikutnya" wizard (up to 3 steps: Details -> Location/Delivery -> List in more places)
+  for (let stepTry = 0; stepTry < 3; stepTry++) {
+    formDialog = await getActiveFormContainer(page);
+
+    const readyPublish = await findVisibleButton(formDialog, RX.publishMarketplaceBtn);
+    if (readyPublish) {
+      const pubDisabled = await readyPublish.getAttribute('aria-disabled').catch(() => null);
+      if (pubDisabled !== 'true') break;
+    }
+
+    const nextBtn = await findVisibleButton(formDialog, RX.nextBtn);
+    if (!nextBtn) break;
+
+    // Wait briefly if photo upload is still unlocking the Berikutnya button
+    for (let w = 0; w < 8; w++) {
+      const dis = await nextBtn.getAttribute('aria-disabled').catch(() => null);
+      if (dis !== 'true') break;
+      await sleep(500);
+    }
+
+    const stillDisabled = (await nextBtn.getAttribute('aria-disabled').catch(() => null)) === 'true';
+    if (stillDisabled) {
+      throw new Error('Form Jual-Beli belum lengkap / terkunci.');
+    }
+
+    await nextBtn.scrollIntoViewIfNeeded().catch(() => {});
     await nextBtn.click();
-    await humanPause(settings, 1.5);
+    await humanPause(settings, 1.3);
   }
 
   if (executionMode === 'autofill') {
@@ -295,7 +473,7 @@ async function executeBuySellGroupPost(
       step: 4,
       total: 4,
       percent: 92,
-      label: 'Form Jual-Beli siap! Klik "Posting" di Chrome atau konfirmasi di kartu ini.',
+      label: 'Form Jual-Beli siap! Klik "Posting / Terbitkan" di Chrome atau konfirmasi di kartu ini.',
       awaitingManualPublish: true,
     });
 
@@ -318,9 +496,30 @@ async function executeBuySellGroupPost(
     label: 'Menekan tombol Posting pada form Jual-Beli...',
   });
 
-  const publishBtn = page.getByRole('button', { name: RX.publishMarketplaceBtn }).first();
-  await publishBtn.waitFor({ state: 'visible', timeout: 8000 });
+  // Wait up to 9s for a visible & enabled Publish/Post button inside the active dialog/form
+  let publishBtn = null;
+  const pubStart = Date.now();
+  while (Date.now() - pubStart < 9000) {
+    formDialog = await getActiveFormContainer(page);
+    const candidate =
+      (await findVisibleButton(formDialog, RX.publishMarketplaceBtn)) ||
+      (await findVisibleButton(page, RX.publishMarketplaceBtn));
+    if (candidate) {
+      const dis = await candidate.getAttribute('aria-disabled').catch(() => null);
+      if (dis !== 'true') {
+        publishBtn = candidate;
+        break;
+      }
+    }
+    await sleep(500);
+  }
+
+  if (!publishBtn) {
+    throw new Error('Form Jual-Beli belum lengkap / terkunci.');
+  }
+
   await humanPause(settings, 0.7);
+  await publishBtn.scrollIntoViewIfNeeded().catch(() => {});
   await publishBtn.click();
 
   const closed = await waitForDialogClose(page, 20000);

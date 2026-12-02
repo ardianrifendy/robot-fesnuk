@@ -1256,6 +1256,15 @@ function renderQueueBoard(qState) {
   document.getElementById('btn-queue-stop').classList.toggle('hidden', !isRunning && !isPaused);
   document.getElementById('btn-queue-reconfigure').disabled = isRunning || isPaused;
 
+  const retryFailedBtn = document.getElementById('btn-queue-retry-failed');
+  if (retryFailedBtn) {
+    retryFailedBtn.classList.toggle('hidden', (qState.counts.failed || 0) === 0);
+    setTextIfChanged(
+      document.getElementById('btn-retry-failed-label'),
+      `Ulangi Gagal (${qState.counts.failed || 0})`
+    );
+  }
+
   // Floating Center-Bottom Wait / Cooling Break Pill Bar (Zero document-flow layout shift!)
   const banner = document.getElementById('board-wait-banner');
   if (qState.waitBanner) {
@@ -2605,6 +2614,14 @@ function wireEvents() {
   document.getElementById('btn-queue-resume').addEventListener('click', () => api('/api/queue/resume', { method: 'POST' }));
   document.getElementById('btn-queue-stop').addEventListener('click', () => api('/api/queue/stop', { method: 'POST' }));
   document.getElementById('btn-skip-wait').addEventListener('click', () => api('/api/queue/skip-wait', { method: 'POST' }));
+  document.getElementById('btn-queue-retry-failed').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/queue/retry-failed', { method: 'POST' });
+      showToast(`Mengulang ${res.data.counts.queued} kartu yang sebelumnya gagal...`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
 
   document
     .getElementById('btn-toggle-queue-stack')

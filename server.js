@@ -456,6 +456,15 @@ export function createAppServer({ customExecutor = null } = {}) {
     }
   });
 
+  app.post('/api/queue/retry-failed', async (_req, res) => {
+    try {
+      const state = await runner.retryAllFailed();
+      return res.json({ ok: true, data: state });
+    } catch (err) {
+      return res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
   return { app, httpServer, io, runner };
 }
 

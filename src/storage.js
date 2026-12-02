@@ -15,6 +15,7 @@ const FILES = {
   catalog: path.join(DATA_DIR, 'catalog.json'),
   groups: path.join(DATA_DIR, 'groups.json'),
   history: path.join(DATA_DIR, 'history.json'),
+  activeQueue: path.join(DATA_DIR, 'active-queue.json'),
 };
 
 export const DEFAULT_SETTINGS = {
@@ -536,6 +537,23 @@ export function appendHistory(entry) {
 
 export function clearHistory() {
   writeJsonAtomic(FILES.history, []);
+}
+
+export function saveQueueSnapshot(snapshot) {
+  try {
+    writeJsonAtomic(FILES.activeQueue, snapshot);
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function loadQueueSnapshot() {
+  try {
+    if (!fs.existsSync(FILES.activeQueue)) return null;
+    return JSON.parse(fs.readFileSync(FILES.activeQueue, 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -8,6 +8,8 @@ import {
   getProductById,
   getProductPhotoPaths,
   getSettings,
+  loadQueueSnapshot,
+  saveQueueSnapshot,
 } from './storage.js';
 import { renderProductVariant } from './spintax.js';
 import { getOrLaunchContext } from './browser.js';
@@ -26,6 +28,59 @@ export class QueueRunner extends EventEmitter {
     super();
     this.customExecutor = customExecutor;
     this.resetState();
+    if (!customExecutor) {
+      this._restoreFromDisk();
+    }
+  }
+
+  _restoreFromDisk() {
+    const snap = loadQueueSnapshot();
+    if (!snap || !Array.isArray(snap.cards) || snap.cards.length === 0) return;
+    this.sessionId = snap.sessionId || crypto.randomUUID();
+    this.accountId = snap.accountId || 'akun-utama';
+    this.accountName = snap.accountName || null;
+    this.productId = snap.productId || null;
+    this.productTitle = snap.productTitle || null;
+    this.scope = snap.scope || 'both';
+    this.executionMode = snap.executionMode || 'autofill';
+    this.respectCooldown = snap.respectCooldown !== false;
+    this.cards = snap.cards.map((c) => {
+      if (c.column === 'processing') {
+        return {
+          ...c,
+          column: 'queued',
+          percent: 0,
+          awaitingManualPublish: false,
+          stepLabel: 'Menunggu giliran (dipulihkan setelah restart server)',
+        };
+      }
+      return c;
+    });
+    const hasQueued = this.cards.some((c) => c.column === 'queued');
+    if (snap.status === 'running') {
+      this.status = hasQueued ? 'paused' : 'completed';
+    } else {
+      this.status = snap.status || (hasQueued ? 'ready' : 'completed');
+    }
+  }
+
+  _persistToDisk() {
+    if (this.customExecutor) return;
+    const sig = `${this.sessionId}|${this.status}|${this.cards.map((c) => `${c.id}:${c.column}:${c.outcome}`).join(',')}`;
+    if (sig === this._lastPersistedSig) return;
+    this._lastPersistedSig = sig;
+    saveQueueSnapshot({
+      sessionId: this.sessionId,
+      status: this.status,
+      accountId: this.accountId,
+      accountName: this.accountName,
+      productId: this.productId,
+      productTitle: this.productTitle,
+      scope: this.scope,
+      executionMode: this.executionMode,
+      respectCooldown: this.respectCooldown,
+      cards: this.cards,
+    });
   }
 
   resetState() {
@@ -84,6 +139,7 @@ export class QueueRunner extends EventEmitter {
   }
 
   emitUpdate() {
+    this._persistToDisk();
     this.emit('update', this.getState());
   }
 
@@ -317,6 +373,40 @@ export class QueueRunner extends EventEmitter {
     card.finishedAt = null;
     this.emitUpdate();
 
+    if (this.status !== 'running' && this.status !== 'paused') {
+      void this.start();
+    }
+    return this.getState();
+  }
+
+  /**
+   * Move all failed cards back into Column 1 (`queued`) with fresh Spintax and start/resume.
+   */
+  async retryAllFailed() {
+    const failed = this.cards.filter((c) => c.column === 'finished' && c.outcome === 'failed');
+    if (failed.length === 0) {
+      throw new Error('Tidak ada kartu berstatus Gagal untuk diulangi.');
+    }
+
+    const product = getProductById(this.productId);
+    for (const card of failed) {
+      if (product) {
+        const variant = renderProductVariant(product);
+        card.variant = variant;
+        card.previewTitle = variant.title;
+        card.previewText = card.type === 'marketplace' ? variant.description : variant.groupCaption;
+      }
+      card.column = 'queued';
+      card.outcome = null;
+      card.percent = 0;
+      card.countdownSec = null;
+      card.awaitingManualPublish = false;
+      card.stepLabel = 'Siap diulang kembali...';
+      card.startedAt = null;
+      card.finishedAt = null;
+    }
+
+    this.emitUpdate();
     if (this.status !== 'running' && this.status !== 'paused') {
       void this.start();
     }
