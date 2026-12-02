@@ -474,11 +474,13 @@ function setSidebarCollapsed(collapsed) {
   window.localStorage.setItem('fb_studio_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0');
   const shell = document.querySelector('.app-shell');
   const revealBar = document.getElementById('sidebar-reveal-bar');
+  const showBtn = document.getElementById('btn-show-sidebar');
   if (shell) shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
   if (revealBar) {
     revealBar.classList.remove('hidden');
     revealBar.classList.toggle('is-hidden', !state.sidebarCollapsed);
   }
+  if (showBtn) showBtn.setAttribute('aria-expanded', String(!state.sidebarCollapsed));
 }
 function switchView(viewName) {
   state.activeView = viewName;
@@ -2444,13 +2446,37 @@ function renderEditingPhotoThumbs(productId) {
 // ── Event Wiring & Bootstrap ────────────────────────────────────────────
 
 function wireEvents() {
-  // Sidebar smooth hide / reveal
+  // Sidebar smooth hide / reveal + auto-minimize on workspace click or Escape
   document
     .getElementById('btn-hide-sidebar')
     .addEventListener('click', () => setSidebarCollapsed(true));
   document
     .getElementById('btn-show-sidebar')
-    .addEventListener('click', () => setSidebarCollapsed(false));
+    .addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSidebarCollapsed(false);
+    });
+
+  document.addEventListener('click', (e) => {
+    if (state.sidebarCollapsed) return;
+    if (window.getSelection && window.getSelection().toString()) return;
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    const ignored = path.some(
+      (node) =>
+        node instanceof Element &&
+        (node.id === 'app-sidebar' ||
+          node.id === 'sidebar-reveal-bar' ||
+          node.tagName === 'DIALOG')
+    );
+    if (ignored) return;
+    setSidebarCollapsed(true);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || state.sidebarCollapsed) return;
+    if (document.querySelector('dialog[open]')) return;
+    setSidebarCollapsed(true);
+  });
 
   // Stack toggles across Processing, Finished, History, and Master Groups
   document
