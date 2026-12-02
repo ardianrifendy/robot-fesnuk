@@ -40,18 +40,117 @@ const state = {
   editingPhotosKept: [],
   colRenderKeys: { queued: '', processing: '', finished: '' },
 
-  // Stacked Deck & Inline Long-Text Reveal states
+  // Stacked Deck, Focus, Filter & ETA states
   queueStacked: true,
   processingStacked: true,
   finishedStacked: true,
   historyStacked: true,
   groupsStacked: true,
-  sidebarCollapsed: window.localStorage.getItem('fb_studio_sidebar_collapsed') === '1',
+  col3Filter: 'all', // 'all' | 'done' | 'skipped' | 'failed'
+  focusedProcessingId: null,
+  etaSessionId: null,
+  etaStartedAt: null,
+  etaStartDone: 0,
   expandedCardIds: new Set(),
   expandedCatalogIds: new Set(),
   expandedHistoryIds: new Set(),
   boardTitleExpanded: false,
 };
+
+function cleanSpintaxPreview(raw) {
+  const str = String(raw || '').trim();
+  const hasSpintax = /\{[^{}]*\|[^{}]*\}/.test(str);
+  let out = str;
+  for (let i = 0; i < 6; i++) {
+    const next = out.replace(/\{([^{}]+)\}/g, (match, inner) => {
+      if (!inner.includes('|')) return match;
+      return inner.split('|')[0].trim();
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return { text: out, hasSpintax };
+}
+
+function saveWizardPrefs() {
+  try {
+    const payload = {
+      scope: state.selectedScope,
+      executionMode: state.selectedExecMode,
+      enableCrosspost: document.getElementById('chk-enable-crosspost')?.checked ?? true,
+      respectCooldown: document.getElementById('chk-respect-cooldown')?.checked ?? true,
+      groupIds: Array.from(state.wizardGroupIds),
+    };
+    window.localStorage.setItem('fb_studio_last_flow_v1', JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function restoreWizardPrefs() {
+  try {
+    const raw = window.localStorage.getItem('fb_studio_last_flow_v1');
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return false;
+
+    if (['both', 'marketplace', 'groups'].includes(saved.scope)) {
+      state.selectedScope = saved.scope;
+      document.querySelectorAll('#scope-selector .seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.scope === saved.scope);
+      });
+    }
+    if (['autofill', 'autopost'].includes(saved.executionMode)) {
+      state.selectedExecMode = saved.executionMode;
+      document.querySelectorAll('input[name="execMode"]').forEach((r) => {
+        r.checked = r.value === saved.executionMode;
+      });
+      document.getElementById('card-mode-autofill')?.classList.toggle('selected', saved.executionMode === 'autofill');
+      document.getElementById('card-mode-autopost')?.classList.toggle('selected', saved.executionMode === 'autopost');
+    }
+    if (typeof saved.enableCrosspost === 'boolean') {
+      const elCp = document.getElementById('chk-enable-crosspost');
+      if (elCp) elCp.checked = saved.enableCrosspost;
+    }
+    if (typeof saved.respectCooldown === 'boolean') {
+      const elCd = document.getElementById('chk-respect-cooldown');
+      if (elCd) elCd.checked = saved.respectCooldown;
+    }
+    if (Array.isArray(saved.groupIds) && saved.groupIds.length > 0) {
+      const validIds = new Set(
+        state.groupStore.groups.filter((g) => !g.isBlacklisted).map((g) => g.id)
+      );
+      const restored = saved.groupIds.filter((id) => validIds.has(id));
+      if (restored.length > 0) {
+        state.wizardGroupIds = new Set(restored);
+        document.getElementById('step3-restored-badge')?.classList.remove('hidden');
+        return true;
+      }
+    }
+  } catch {
+    // ignore corrupt prefs
+  }
+  return false;
+}
+
+function updateStepperLabels() {
+  const acc = state.accounts.find((a) => a.id === state.selectedAccountId);
+  const prod = state.products.find((p) => p.id === state.selectedProductId);
+  const lbl1 = document.getElementById('step-label-1');
+  const lbl2 = document.getElementById('step-label-2');
+  const lbl3 = document.getElementById('step-label-3');
+  if (lbl1) lbl1.textContent = acc ? acc.fbName || acc.name : 'Akun';
+  if (lbl2) lbl2.textContent = prod ? cleanSpintaxPreview(prod.title).text : 'Produk';
+  if (lbl3) {
+    const cnt = state.wizardGroupIds.size;
+    lbl3.textContent =
+      state.selectedScope === 'marketplace'
+        ? 'Marketplace'
+        : cnt > 0
+          ? `${cnt} Grup`
+          : 'Target';
+  }
+}
 
 // ── Safe DOM Element Builder (Zero raw innerHTML XSS) ───────────────────
 function el(tag, attrs = {}, children = []) {
@@ -314,7 +413,7 @@ function setupCategoryCombobox() {
 
 // ── Accessible Tabs in Group Manager (Modern Web Guidance) ──────────────
 function setupGroupTabs() {
-  const tabs = Array.from(document.querySelectorAll('.m3-tablist [role="tab"]'));
+  const tabs = Array.from(document.querySelectorAll('.apple-tablist [role="tab"]'));
   const panels = tabs.map((t) => document.getElementById(t.getAttribute('aria-controls') || t.id.replace('tab-', 'panel-')));
 
   function activateTab(selectedTab) {
@@ -405,9 +504,9 @@ function renderStackedDeck({
   items,
   isStacked,
   onToggleStack,
+  onPeekClick = null,
   buildFullItem,
   getPeekMeta,
-  moreNoun = 'kartu',
 }) {
   if (toggleBtn) {
     if (items.length > 1) {
@@ -443,8 +542,7 @@ function renderStackedDeck({
         'div',
         {
           className: `deck-peek-card depth-${idx + 1} ${meta.toneClass || ''}`,
-          title: 'Klik untuk mengurai seluruh tumpukan kartu',
-          onClick: () => onToggleStack(false),
+          onClick: () => (onPeekClick ? onPeekClick(item) : onToggleStack(false)),
         },
         [
           el('span', { className: 'deck-peek-title', text: meta.title }),
@@ -464,23 +562,78 @@ function renderStackedDeck({
         className: 'deck-more-pill',
         onClick: () => onToggleStack(false),
       },
-      [icon('layers'), `+${remaining} ${moreNoun} lagi dalam tumpukan • Klik untuk urai semua`]
+      [icon('layers'), `+${remaining} lainnya`]
     )
   );
 }
 
-function setSidebarCollapsed(collapsed) {
-  state.sidebarCollapsed = Boolean(collapsed);
-  window.localStorage.setItem('fb_studio_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0');
-  const shell = document.querySelector('.app-shell');
-  const revealBar = document.getElementById('sidebar-reveal-bar');
-  const showBtn = document.getElementById('btn-show-sidebar');
-  if (shell) shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
-  if (revealBar) {
-    revealBar.classList.remove('hidden');
-    revealBar.classList.toggle('is-hidden', !state.sidebarCollapsed);
+// ── Floating Apple Glass Navigation Drawer (Native Modal <dialog>) ──────
+let drawerApi = { open: () => {}, close: () => {} };
+
+function setupAppleDrawer() {
+  const drawer = document.getElementById('app-sidebar');
+  const scroller = document.getElementById('drawer-scroller');
+  const sheet = document.getElementById('drawer-sheet');
+  const closeBtn = document.getElementById('btn-hide-sidebar');
+  const openBtns = Array.from(document.querySelectorAll('[data-open-drawer]'));
+  if (!drawer || !scroller || !sheet) return;
+
+  const setExpanded = (val) => {
+    openBtns.forEach((b) => b.setAttribute('aria-expanded', String(val)));
+  };
+
+  async function openDrawer() {
+    if (drawer.open) return;
+    drawer.showModal();
+    if (!CSS.supports('scroll-initial-target', 'nearest')) {
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }
+    scroller.scrollTo({ left: 0, behavior: 'auto' });
   }
-  if (showBtn) showBtn.setAttribute('aria-expanded', String(!state.sidebarCollapsed));
+
+  function closeDrawer() {
+    if (!drawer.open) return;
+    scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' });
+  }
+
+  const visibleThreshold = 1 / Math.max(window.innerWidth, 320);
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const entry = entries.at(-1);
+      if (!entry) return;
+      if (entry.intersectionRatio < visibleThreshold && drawer.open) {
+        drawer.close();
+        setExpanded(false);
+      } else if (entry.intersectionRatio >= 0.98) {
+        setExpanded(true);
+      }
+    },
+    { root: drawer, threshold: [visibleThreshold, 0.98] }
+  );
+  observer.observe(sheet);
+
+  if (!CSS.supports('animation-timeline: scroll()')) {
+    scroller.addEventListener('scroll', () => {
+      const w = sheet.offsetWidth || 300;
+      const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / w));
+      drawer.style.setProperty('--drawer-backdrop', String(ratio));
+    });
+  }
+
+  openBtns.forEach((btn) => btn.addEventListener('click', () => void openDrawer()));
+  closeBtn?.addEventListener('click', () => closeDrawer());
+  drawer.addEventListener('click', (event) => {
+    if (!sheet.contains(event.target)) closeDrawer();
+  });
+  drawer.addEventListener('cancel', (event) => {
+    if (event.cancelable) {
+      event.preventDefault();
+      closeDrawer();
+    }
+  });
+
+  drawerApi = { open: openDrawer, close: closeDrawer };
 }
 function switchView(viewName) {
   state.activeView = viewName;
@@ -490,6 +643,7 @@ function switchView(viewName) {
   document.querySelectorAll('.view-section').forEach((sec) => {
     sec.classList.toggle('active', sec.id === `view-${viewName}`);
   });
+  drawerApi.close();
 }
 
 function setWizardStep(step) {
@@ -502,6 +656,7 @@ function setWizardStep(step) {
   document.querySelectorAll('.wizard-stage').forEach((stage, i) => {
     stage.classList.toggle('active', i + 1 === step);
   });
+  updateStepperLabels();
 }
 
 // ── Renderers ───────────────────────────────────────────────────────────
@@ -509,19 +664,18 @@ function setWizardStep(step) {
 function renderSidebarMeta() {
   document.getElementById('nav-product-count').textContent = String(state.products.length);
   document.getElementById('nav-group-count').textContent = String(state.groupStore.groups.length);
-  const modeText = state.settings.executionMode === 'autopost' ? 'Mode Auto-Post' : 'Mode Auto-Fill';
+  const modeText = state.settings.executionMode === 'autopost' ? 'Auto-Post' : 'Auto-Fill';
   const minS = state.settings.delayGroupMinSec ?? 55;
   const maxS = state.settings.delayGroupMaxSec ?? 110;
   const brk = state.settings.coolingBreakEvery ?? 5;
   const tabs = Math.min(5, Math.max(1, Number(state.settings.maxConcurrentTabs) || 1));
   document.getElementById('sidebar-mode-label').textContent = modeText;
-  document.getElementById('sidebar-delay-label').textContent =
-    tabs > 1 ? `Paralel ${tabs} Tab • ${minS}–${maxS} dtk` : `Jeda aman ${minS}–${maxS} dtk`;
+  document.getElementById('sidebar-delay-label').textContent = `${tabs} Tab • ${minS}–${maxS}s`;
 
   const boardDelayLbl = document.getElementById('btn-board-delay-label');
   if (boardDelayLbl) {
-    const baseLabel = tabs > 1 ? `${tabs} Tab • ${minS}–${maxS}s` : `Delay: ${minS}–${maxS}s`;
-    boardDelayLbl.textContent = brk > 0 ? `${baseLabel} (Break ${brk}x)` : baseLabel;
+    const baseLabel = `${tabs} Tab • ${minS}–${maxS}s`;
+    boardDelayLbl.textContent = brk > 0 ? `${baseLabel} • Break ${brk}` : baseLabel;
   }
 }
 
@@ -742,12 +896,18 @@ function renderCatalogAndWizardProducts() {
   if (activeProducts.length === 0) {
     wizGrid.append(
       el('div', { className: 'empty-col-placeholder', style: 'grid-column: 1 / -1;' }, [
-        el('p', { text: 'Katalog masih kosong. Tambahkan minimal 1 produk untuk mulai memposting.' }),
+        el('span', { text: 'Katalog kosong.' }),
       ])
     );
   } else {
+    const hasQuickGroups =
+      state.selectedScope === 'marketplace' ||
+      state.wizardGroupIds.size > 0 ||
+      state.groupStore.groups.some((g) => !g.isBlacklisted && g.joined);
+
     for (const prod of activeProducts) {
       const selected = prod.id === state.selectedProductId;
+      const cleanTitle = cleanSpintaxPreview(prod.title).text;
       wizGrid.append(
         el(
           'div',
@@ -760,20 +920,38 @@ function renderCatalogAndWizardProducts() {
             },
           },
           [
-            el('div', { style: 'display:flex;justify-content:space-between;gap:8px;' }, [
-              el('strong', { text: prod.title }),
-              el('span', { className: 'chip chip-periwinkle', text: `${prod.photos?.length || 0} foto` }),
+            el('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:8px;' }, [
+              el('strong', { text: cleanTitle }),
+              el('span', { className: 'chip chip-blue', text: `${prod.photos?.length || 0} foto` }),
             ]),
-            el('div', { style: 'font-weight:700;color:var(--md-primary);', text: formatRupiah(prod.price) }),
-            el('div', {
-              style: 'font-size:0.78rem;color:var(--text-muted);',
-              text: `${CONDITION_LABELS[prod.condition] || 'Baru'}${prod.location ? ` • ${prod.location}` : ''}`,
-            }),
+            el('div', { style: 'font-weight:700;color:var(--apple-blue-text);', text: formatRupiah(prod.price) }),
+            el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;' }, [
+              el('span', {
+                style: 'font-size:0.76rem;color:var(--text-muted);',
+                text: `${CONDITION_LABELS[prod.condition] || 'Baru'}${prod.location ? ` • ${prod.location}` : ''}`,
+              }),
+              hasQuickGroups
+                ? el(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'btn btn-primary btn-sm',
+                      title: 'Susun & langsung jalankan memakai target terakhir',
+                      onClick: (e) => {
+                        e.stopPropagation();
+                        void quickLaunchProduct(prod.id, true);
+                      },
+                    },
+                    [icon('bolt'), 'Jalankan']
+                  )
+                : null,
+            ]),
           ]
         )
       );
     }
   }
+  updateStepperLabels();
   void refreshWizardSpintaxPreview();
 
   // 2. Full Catalog View
@@ -817,9 +995,9 @@ function renderCatalogAndWizardProducts() {
       ]),
       el('strong', {
         style: isCatExpanded
-          ? 'font-size:0.98rem;word-break:break-word;'
-          : 'font-size:0.98rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;',
-        text: prod.title,
+          ? 'font-size:0.95rem;word-break:break-word;'
+          : 'font-size:0.95rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;',
+        text: cleanSpintaxPreview(prod.title).text,
       }),
       el('div', { className: 'product-price', text: formatRupiah(prod.price) }),
       fullDesc
@@ -859,27 +1037,39 @@ function renderCatalogAndWizardProducts() {
     ]);
 
     const foot = el('div', { className: 'product-card-foot' }, [
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-tonal btn-sm',
-          onClick: () => {
-            state.selectedProductId = prod.id;
-            renderCatalogAndWizardProducts();
-            switchView('wizard');
-            setWizardStep(3);
+      el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;' }, [
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-primary btn-sm',
+            title: '1-Klik jalankan memakai target terakhir',
+            onClick: () => void quickLaunchProduct(prod.id, true),
           },
-        },
-        [icon('send'), 'Pakai Posting']
-      ),
-      el('div', { style: 'display:flex;gap:6px;' }, [
+          [icon('bolt'), 'Jalankan']
+        ),
         el(
           'button',
           {
             type: 'button',
             className: 'btn btn-tonal btn-sm',
-            title: 'Duplikat sebagai produk baru dengan template yang sama',
+            onClick: () => {
+              state.selectedProductId = prod.id;
+              renderCatalogAndWizardProducts();
+              switchView('wizard');
+              setWizardStep(3);
+            },
+          },
+          ['Target']
+        ),
+      ]),
+      el('div', { style: 'display:flex;gap:5px;flex-shrink:0;' }, [
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'btn btn-outlined btn-sm btn-icon-sq',
+            title: 'Duplikat',
             onClick: () => openProductModal({ ...prod, id: '', photos: [], title: `${prod.title}` }),
           },
           [icon('content_copy')]
@@ -888,21 +1078,23 @@ function renderCatalogAndWizardProducts() {
           'button',
           {
             type: 'button',
-            className: 'btn btn-outlined btn-sm',
+            className: 'btn btn-outlined btn-sm btn-icon-sq',
+            title: 'Edit',
             onClick: () => openProductModal(prod),
           },
-          [icon('edit'), 'Edit']
+          [icon('edit')]
         ),
         el(
           'button',
           {
             type: 'button',
-            className: 'btn btn-rose btn-sm',
+            className: 'btn btn-red btn-sm btn-icon-sq',
+            title: 'Hapus',
             onClick: async () => {
               const ok = await confirmModal({
                 title: 'Hapus Produk',
-                message: `Hapus produk "${prod.title}" beserta seluruh fotonya dari katalog?`,
-                okText: 'Hapus Produk',
+                message: `Hapus "${cleanSpintaxPreview(prod.title).text}"?`,
+                okText: 'Hapus',
               });
               if (!ok) return;
               const res = await api(`/api/products/${prod.id}`, { method: 'DELETE' });
@@ -917,7 +1109,7 @@ function renderCatalogAndWizardProducts() {
       ]),
     ]);
 
-    catGrid.append(el('article', { className: 'product-card' }, [thumb, body, foot]));
+    catGrid.append(el('article', { className: 'glass-card product-card' }, [thumb, body, foot]));
   }
 }
 
@@ -1012,12 +1204,13 @@ function renderWizardGroupPicker() {
     : activeGroups;
 
   document.getElementById('wizard-selected-group-count').textContent = String(state.wizardGroupIds.size);
+  updateStepperLabels();
 
   if (visible.length === 0) {
     listEl.append(
       el('div', {
         style: 'grid-column:1/-1;padding:16px;text-align:center;color:var(--text-muted);font-size:0.84rem;',
-        text: 'Belum ada grup aktif. Tarik grup terlebih dahulu di menu Manajemen Grup.',
+        text: 'Belum ada grup. Tarik di menu Grup.',
       })
     );
     return;
@@ -1033,6 +1226,7 @@ function renderWizardGroupPicker() {
         document.getElementById('wizard-selected-group-count').textContent = String(
           state.wizardGroupIds.size
         );
+        updateStepperLabels();
       },
     });
 
@@ -1076,10 +1270,18 @@ function renderMasterGroupsTable() {
   chkAll.checked = visible.length > 0 && visibleCheckedCount === visible.length;
   chkAll.indeterminate = visibleCheckedCount > 0 && visibleCheckedCount < visible.length;
 
-  document.getElementById('groups-checked-count').textContent = String(state.checkedGroupIds.size);
-  document
-    .getElementById('btn-bulk-delete-groups')
-    .classList.toggle('hidden', state.checkedGroupIds.size === 0);
+  const syncCheckedButtons = () => {
+    const cnt = state.checkedGroupIds.size;
+    document.getElementById('groups-checked-count').textContent = String(cnt);
+    document.getElementById('btn-bulk-delete-groups').classList.toggle('hidden', cnt === 0);
+    const postBtn = document.getElementById('btn-post-checked-groups');
+    if (postBtn) {
+      postBtn.classList.toggle('hidden', cnt === 0);
+      const lbl = document.getElementById('btn-post-checked-label');
+      if (lbl) lbl.textContent = `Posting (${cnt})`;
+    }
+  };
+  syncCheckedButtons();
 
   const groupsStackBtn = document.getElementById('btn-toggle-groups-stack');
   if (visible.length === 0) {
@@ -1087,7 +1289,7 @@ function renderMasterGroupsTable() {
     container.classList.remove('is-stacked');
     container.append(
       el('div', { className: 'empty-col-placeholder' }, [
-        el('p', { text: 'Tidak ada grup pada filter ini. Gunakan panel di atas untuk menarik atau menambah grup.' }),
+        el('span', { text: 'Belum ada grup.' }),
       ])
     );
     return;
@@ -1100,10 +1302,7 @@ function renderMasterGroupsTable() {
       onChange: (e) => {
         if (e.target.checked) state.checkedGroupIds.add(g.id);
         else state.checkedGroupIds.delete(g.id);
-        document.getElementById('groups-checked-count').textContent = String(state.checkedGroupIds.size);
-        document
-          .getElementById('btn-bulk-delete-groups')
-          .classList.toggle('hidden', state.checkedGroupIds.size === 0);
+        syncCheckedButtons();
       },
     });
 
@@ -1229,6 +1428,21 @@ function setTextIfChanged(node, text) {
   if (node.textContent !== str) node.textContent = str;
 }
 
+function formatEtaShort(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  if (seconds < 60) return `~${Math.max(1, Math.round(seconds))} dtk`;
+  const mins = Math.ceil(seconds / 60);
+  if (mins < 60) return `~${mins} mnt`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `~${hrs}j ${rem}m` : `~${hrs} jam`;
+}
+
+function setCol3Filter(nextFilter) {
+  state.col3Filter = nextFilter;
+  if (state.queue) renderQueueBoard(state.queue);
+}
+
 function renderQueueBoard(qState) {
   state.queue = qState;
   if (!qState) return;
@@ -1237,36 +1451,95 @@ function renderQueueBoard(qState) {
   const isPaused = qState.status === 'paused';
   document.getElementById('nav-running-badge').classList.toggle('hidden', !isRunning && !isPaused);
 
-  // Header & Stats (with inline Reveal/Hide for long Spintax product titles)
-  const rawProdTitle = qState.productTitle || 'Belum Ada Antrean Aktif';
+  // Product Thumbnail + Clean Title (strip raw {A|B} Spintax syntax from header)
+  const rawProdTitle = qState.productTitle || 'Belum Ada Antrean';
+  const parsedTitle = cleanSpintaxPreview(rawProdTitle);
   const titleHeading = document.getElementById('board-product-title');
   const titleToggleBtn = document.getElementById('btn-toggle-board-title');
-  setTextIfChanged(titleHeading, rawProdTitle);
+  const spintaxBadge = document.getElementById('board-spintax-badge');
+  setTextIfChanged(titleHeading, parsedTitle.text);
   titleHeading.classList.toggle('expanded', state.boardTitleExpanded);
 
-  if (rawProdTitle.length > 58) {
+  if (spintaxBadge) {
+    spintaxBadge.classList.toggle('hidden', !parsedTitle.hasSpintax);
+    if (parsedTitle.hasSpintax) spintaxBadge.title = `Template: ${rawProdTitle}`;
+  }
+
+  const thumbBox = document.getElementById('board-product-thumb');
+  if (thumbBox) {
+    const prod = state.products.find((p) => p.id === qState.productId);
+    const photoUrl = prod?.photos?.[0]
+      ? `/media/products/${encodeURIComponent(prod.id)}/${encodeURIComponent(prod.photos[0])}`
+      : '';
+    if (thumbBox.dataset.photoUrl !== photoUrl) {
+      thumbBox.dataset.photoUrl = photoUrl;
+      thumbBox.replaceChildren(
+        photoUrl ? el('img', { src: photoUrl, alt: '' }) : icon('inventory_2')
+      );
+    }
+  }
+
+  if (parsedTitle.text.length > 52) {
     titleToggleBtn.classList.remove('hidden');
     titleToggleBtn.setAttribute('aria-expanded', String(state.boardTitleExpanded));
-    setTextIfChanged(
-      titleToggleBtn.firstElementChild,
-      state.boardTitleExpanded ? 'Sembunyikan' : 'Lihat penuh'
-    );
+    setTextIfChanged(titleToggleBtn.firstElementChild, state.boardTitleExpanded ? 'Tutup' : 'Penuh');
   } else {
     titleToggleBtn.classList.add('hidden');
   }
 
-  setTextIfChanged(
-    document.getElementById('board-account-sub'),
-    qState.accountName
-      ? `Akun aktif: ${qState.accountName} • Total ${qState.counts.total} kartu target`
-      : 'Susun kartu dari Tahap 1–3 terlebih dahulu.'
-  );
+  // Live Progress + ETA Calculation
+  const totalCount = qState.counts.total || 0;
+  const doneCount = qState.counts.done || 0;
+  const skipCount = qState.counts.skipped || 0;
+  const failCount = qState.counts.failed || 0;
+  const procCount = qState.counts.processing || 0;
+  const finishedTotal = doneCount + skipCount + failCount;
+  const pctDone = totalCount > 0 ? Math.round((finishedTotal / totalCount) * 100) : 0;
+
+  if (qState.sessionId !== state.etaSessionId) {
+    state.etaSessionId = qState.sessionId;
+    state.etaStartedAt = isRunning ? Date.now() : null;
+    state.etaStartDone = finishedTotal;
+  } else if (isRunning && !state.etaStartedAt) {
+    state.etaStartedAt = Date.now();
+    state.etaStartDone = finishedTotal;
+  } else if (!isRunning) {
+    state.etaStartedAt = null;
+  }
+
+  let etaStr = '';
+  const remainingCount = Math.max(0, totalCount - finishedTotal);
+  if (isRunning && remainingCount > 0 && state.etaStartedAt) {
+    const completedThisRun = finishedTotal - state.etaStartDone;
+    const elapsedSec = (Date.now() - state.etaStartedAt) / 1000;
+    if (completedThisRun >= 2 && elapsedSec >= 4) {
+      etaStr = formatEtaShort((elapsedSec / completedThisRun) * remainingCount);
+    }
+  }
+
+  const subText =
+    totalCount > 0
+      ? `${finishedTotal}/${totalCount} (${pctDone}%)${etaStr ? ` • ${etaStr}` : ''}`
+      : 'Pilih produk untuk mulai.';
+  setTextIfChanged(document.getElementById('board-account-sub'), subText);
+
+  // Update Global Multi-Segment Progress Bar
+  const setSeg = (id, count) => {
+    const seg = document.getElementById(id);
+    if (!seg) return;
+    const w = totalCount > 0 ? `${((count / totalCount) * 100).toFixed(2)}%` : '0%';
+    if (seg.style.width !== w) seg.style.width = w;
+  };
+  setSeg('prog-seg-done', doneCount);
+  setSeg('prog-seg-skipped', skipCount);
+  setSeg('prog-seg-failed', failCount);
+  setSeg('prog-seg-processing', procCount);
 
   setTextIfChanged(document.getElementById('stat-queued'), qState.counts.queued);
-  setTextIfChanged(document.getElementById('stat-processing'), qState.counts.processing);
-  setTextIfChanged(document.getElementById('stat-done'), qState.counts.done);
-  setTextIfChanged(document.getElementById('stat-skipped'), qState.counts.skipped);
-  setTextIfChanged(document.getElementById('stat-failed'), qState.counts.failed);
+  setTextIfChanged(document.getElementById('stat-processing'), procCount);
+  setTextIfChanged(document.getElementById('stat-done'), doneCount);
+  setTextIfChanged(document.getElementById('stat-skipped'), skipCount);
+  setTextIfChanged(document.getElementById('stat-failed'), failCount);
 
   // Toolbar Buttons
   document
@@ -1277,16 +1550,18 @@ function renderQueueBoard(qState) {
   document.getElementById('btn-queue-stop').classList.toggle('hidden', !isRunning && !isPaused);
   document.getElementById('btn-queue-reconfigure').disabled = isRunning || isPaused;
 
-  const retryFailedBtn = document.getElementById('btn-queue-retry-failed');
-  if (retryFailedBtn) {
-    retryFailedBtn.classList.toggle('hidden', (qState.counts.failed || 0) === 0);
-    setTextIfChanged(
-      document.getElementById('btn-retry-failed-label'),
-      `Ulangi Gagal (${qState.counts.failed || 0})`
-    );
+  const newBatchBtn = document.getElementById('btn-new-batch');
+  if (newBatchBtn) {
+    newBatchBtn.classList.toggle('hidden', isRunning || isPaused || totalCount === 0);
   }
 
-  // Floating Center-Bottom Wait / Cooling Break Pill Bar (Zero document-flow layout shift!)
+  const retryFailedBtn = document.getElementById('btn-queue-retry-failed');
+  if (retryFailedBtn) {
+    retryFailedBtn.classList.toggle('hidden', failCount === 0);
+    setTextIfChanged(document.getElementById('btn-retry-failed-label'), `Ulangi Gagal (${failCount})`);
+  }
+
+  // Floating Center-Bottom Wait Pill
   const banner = document.getElementById('board-wait-banner');
   if (qState.waitBanner) {
     banner.classList.remove('is-hidden');
@@ -1295,21 +1570,58 @@ function renderQueueBoard(qState) {
     const secs = qState.waitBanner.remainingSec % 60;
     setTextIfChanged(
       document.getElementById('wait-banner-timer'),
-      `Sisa waktu: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+      `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
     );
   } else {
     banner.classList.add('is-hidden');
   }
 
   const queuedCards = qState.cards.filter((c) => c.column === 'queued');
-  const processingCards = qState.cards
-    .filter((c) => c.column === 'processing')
-    .slice()
-    .sort((a, b) => Number(Boolean(b.awaitingManualPublish)) - Number(Boolean(a.awaitingManualPublish)));
+  const rawProcessingCards = qState.cards.filter((c) => c.column === 'processing');
+  if (
+    state.focusedProcessingId &&
+    !rawProcessingCards.some((c) => c.id === state.focusedProcessingId)
+  ) {
+    state.focusedProcessingId = null;
+  }
+  const processingCards = rawProcessingCards.slice().sort((a, b) => {
+    const manDiff = Number(Boolean(b.awaitingManualPublish)) - Number(Boolean(a.awaitingManualPublish));
+    if (manDiff !== 0) return manDiff;
+    const focDiff =
+      Number(b.id === state.focusedProcessingId) - Number(a.id === state.focusedProcessingId);
+    return focDiff;
+  });
+
   const finishedCards = qState.cards
     .filter((c) => c.column === 'finished')
     .slice()
     .reverse();
+
+  // Sync Column 3 Status Filter Bar & Clickable Stat Pills
+  const filterBar = document.getElementById('col3-filter-bar');
+  if (filterBar) {
+    filterBar.classList.toggle('hidden', finishedCards.length === 0);
+    const filterCounts = {
+      all: finishedCards.length,
+      done: doneCount,
+      skipped: skipCount,
+      failed: failCount,
+    };
+    const filterNames = { all: 'Semua', done: 'Berhasil', skipped: 'Skip', failed: 'Gagal' };
+    filterBar.querySelectorAll('.col3-chip').forEach((chip) => {
+      const key = chip.dataset.col3Filter;
+      chip.classList.toggle('active', state.col3Filter === key);
+      setTextIfChanged(chip, `${filterNames[key]} ${filterCounts[key]}`);
+    });
+  }
+  document.querySelectorAll('.stat-clickable[data-col3-filter]').forEach((pill) => {
+    pill.classList.toggle('filter-active', state.col3Filter === pill.dataset.col3Filter);
+  });
+
+  const visibleFinishedCards =
+    state.col3Filter === 'all'
+      ? finishedCards
+      : finishedCards.filter((c) => c.outcome === state.col3Filter);
 
   const maxTabs = Math.min(
     5,
@@ -1322,16 +1634,21 @@ function renderQueueBoard(qState) {
     document.getElementById('col-count-processing'),
     maxTabs > 1 ? `${processingCards.length}/${maxTabs}` : String(processingCards.length)
   );
-  setTextIfChanged(document.getElementById('col-count-finished'), finishedCards.length);
+  setTextIfChanged(
+    document.getElementById('col-count-finished'),
+    state.col3Filter === 'all'
+      ? String(finishedCards.length)
+      : `${visibleFinishedCards.length}/${finishedCards.length}`
+  );
 
-  // Per-Column Structural Diff Keys: only rebuild a column when its card membership/stack/action state changes!
+  // Per-Column Structural Diff Keys
   const queuedKey = `${state.queueStacked ? 1 : 0}|${queuedCards
     .map((c) => `${c.id}:${c.previewText}`)
     .join('~')}`;
-  const processingKey = `${qState.status}|${state.processingStacked ? 1 : 0}|${isMultiProc ? 'multi' : 'single'}|${queuedCards[0]?.id || 'none'}|${finishedCards.length > 0 ? 1 : 0}|${processingCards
+  const processingKey = `${qState.status}|${state.processingStacked ? 1 : 0}|${isMultiProc ? 'multi' : 'single'}|${state.focusedProcessingId || ''}|${queuedCards[0]?.id || 'none'}|${finishedCards.length > 0 ? 1 : 0}|${processingCards
     .map((c) => `${c.id}:${c.awaitingManualPublish ? 1 : 0}`)
     .join('~')}`;
-  const finishedKey = `${state.finishedStacked ? 1 : 0}|${finishedCards
+  const finishedKey = `${state.col3Filter}|${state.finishedStacked ? 1 : 0}|${visibleFinishedCards
     .map((c) => `${c.id}:${c.outcome}:${c.postUrl || ''}`)
     .join('~')}`;
 
@@ -1346,7 +1663,7 @@ function renderQueueBoard(qState) {
       colQueued.append(
         el('div', { className: 'empty-col-placeholder' }, [
           icon('inbox'),
-          el('span', { text: 'Tidak ada kartu mengantre.' }),
+          el('span', { text: 'Kosong' }),
         ])
       );
     } else {
@@ -1361,12 +1678,11 @@ function renderQueueBoard(qState) {
           title: `#${String(c.order).padStart(2, '0')} • ${c.targetName}`,
           toneClass: '',
           badgeEl: el('span', {
-            className: c.type === 'marketplace' ? 'chip chip-periwinkle' : 'chip chip-lavender',
+            className: c.type === 'marketplace' ? 'chip chip-blue' : 'chip chip-purple',
             style: 'font-size:0.68rem;padding:2px 8px;',
-            text: c.type === 'marketplace' ? 'Marketplace' : 'Grup FB',
+            text: c.type === 'marketplace' ? 'Marketplace' : 'Grup',
           }),
         }),
-        moreNoun: 'kartu',
       });
     }
   }
@@ -1385,18 +1701,21 @@ function renderQueueBoard(qState) {
         items: processingCards,
         isStacked: state.processingStacked,
         onToggleStack: (val) => toggleProcessingStackMode(val),
+        onPeekClick: (c) => {
+          state.focusedProcessingId = c.id;
+          renderQueueBoard(state.queue);
+        },
         buildFullItem: (c) => buildKanbanCard(c, { isMultiProcessing: isMultiProc }),
         getPeekMeta: (c) => ({
           title: `#${String(c.order).padStart(2, '0')} • ${c.targetName}`,
           toneClass: '',
           badgeEl: el('span', {
-            className: 'chip chip-periwinkle peek-percent-pill',
+            className: 'chip chip-blue peek-percent-pill',
             'data-peek-percent': c.id,
             style: 'font-size:0.68rem;padding:2px 8px;',
             text: `${c.percent || 10}%`,
           }),
         }),
-        moreNoun: 'proses aktif',
       });
     } else if (queuedCards.length > 0) {
       if (procStackBtn) procStackBtn.classList.add('hidden');
@@ -1410,10 +1729,10 @@ function renderQueueBoard(qState) {
                 icon(isPaused ? 'pause_circle' : isRunning ? 'hourglass_top' : 'play_circle'),
                 el('span', {
                   text: isPaused
-                    ? 'Antrean Dijeda'
+                    ? 'Dijeda'
                     : isRunning
-                      ? `Giliran Berikutnya • #${String(nextCard.order).padStart(2, '0')}`
-                      : `Siap Diproses • #${String(nextCard.order).padStart(2, '0')}`,
+                      ? `Berikutnya • #${String(nextCard.order).padStart(2, '0')}`
+                      : `Siap • #${String(nextCard.order).padStart(2, '0')}`,
                 }),
               ]),
               el('div', {
@@ -1423,8 +1742,8 @@ function renderQueueBoard(qState) {
               }),
             ]),
             el('span', {
-              className: nextCard.type === 'marketplace' ? 'chip chip-periwinkle' : 'chip chip-lavender',
-              text: nextCard.type === 'marketplace' ? 'Marketplace' : 'Grup FB',
+              className: nextCard.type === 'marketplace' ? 'chip chip-blue' : 'chip chip-purple',
+              text: nextCard.type === 'marketplace' ? 'Marketplace' : 'Grup',
             }),
           ]),
           el('div', { className: 'qcard-snippet-wrap' }, [
@@ -1438,7 +1757,7 @@ function renderQueueBoard(qState) {
             el('span', {
               id: 'proc-standby-status',
               className: 'qcard-status-text',
-              text: isRunning ? 'Menyiapkan giliran berikutnya...' : 'Klik Mulai Jalankan untuk memproses.',
+              text: isRunning ? 'Menyiapkan...' : 'Siap mulai',
             }),
           ]),
         ])
@@ -1450,11 +1769,17 @@ function renderQueueBoard(qState) {
         el('div', { className: 'empty-col-placeholder' }, [
           icon(finishedCards.length > 0 ? 'verified' : 'hourglass_empty'),
           el('span', {
-            text:
-              finishedCards.length > 0
-                ? `Seluruh ${finishedCards.length} kartu target dalam kloter ini telah selesai diproses.`
-                : 'Belum ada kartu yang sedang diproses.',
+            text: finishedCards.length > 0 ? `Selesai (${finishedCards.length})` : 'Siap',
           }),
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-tonal btn-sm',
+              onClick: () => setWizardStep(2),
+            },
+            [icon('add'), 'Kloter Baru']
+          ),
         ])
       );
     }
@@ -1465,21 +1790,22 @@ function renderQueueBoard(qState) {
     const colFinished = document.getElementById('col-body-finished');
     const finStackBtn = document.getElementById('btn-toggle-finished-stack');
     colFinished.replaceChildren();
-    if (finishedCards.length === 0) {
+    if (visibleFinishedCards.length === 0) {
       if (finStackBtn) finStackBtn.classList.add('hidden');
       colFinished.classList.remove('is-stacked');
       colFinished.append(
         el('div', { className: 'empty-col-placeholder' }, [
           icon('task_alt'),
-          el('span', { text: 'Hasil kartu selesai akan tampil di sini.' }),
+          el('span', { text: state.col3Filter === 'all' ? 'Belum ada hasil' : 'Kosong di filter ini' }),
         ])
       );
     } else {
+      const effectiveFinStacked = state.col3Filter === 'all' ? state.finishedStacked : false;
       renderStackedDeck({
         container: colFinished,
-        toggleBtn: finStackBtn,
-        items: finishedCards,
-        isStacked: state.finishedStacked,
+        toggleBtn: state.col3Filter === 'all' ? finStackBtn : null,
+        items: visibleFinishedCards,
+        isStacked: effectiveFinStacked,
         onToggleStack: (val) => toggleFinishedStackMode(val),
         buildFullItem: buildKanbanCard,
         getPeekMeta: (c) => ({
@@ -1493,20 +1819,22 @@ function renderQueueBoard(qState) {
           badgeEl: el('span', {
             className:
               c.outcome === 'done'
-                ? 'chip chip-mint'
+                ? 'chip chip-green'
                 : c.outcome === 'skipped'
-                  ? 'chip chip-peach'
-                  : 'chip chip-rose',
+                  ? 'chip chip-amber'
+                  : 'chip chip-red',
             style: 'font-size:0.68rem;padding:2px 8px;',
             text: c.outcome === 'done' ? 'Berhasil' : c.outcome === 'skipped' ? 'Skip' : 'Gagal',
           }),
         }),
-        moreNoun: 'kartu hasil',
       });
+      if (state.col3Filter !== 'all' && finStackBtn) {
+        finStackBtn.classList.add('hidden');
+      }
     }
   }
 
-  // In-Place Patching of dynamic step labels, progress bars & stacked peek percentages (zero DOM rebuild on live ticks!)
+  // In-Place Patching of dynamic step labels, progress bars & stacked peek percentages
   for (const card of qState.cards) {
     const peekPctNode = document.querySelector(`[data-peek-percent="${card.id}"]`);
     if (peekPctNode) setTextIfChanged(peekPctNode, `${card.percent || 10}%`);
@@ -1526,13 +1854,13 @@ function renderQueueBoard(qState) {
   if (standbyStatusEl) {
     const standbyMsg = qState.waitBanner
       ? qState.waitBanner.type === 'cooling_break'
-        ? `Istirahat berkala aman • Lanjut dalam ${qState.waitBanner.remainingSec} detik`
-        : `Menunggu jeda aman • Mulai dalam ${qState.waitBanner.remainingSec} detik`
+        ? `Break • ${qState.waitBanner.remainingSec} dtk`
+        : `Jeda • ${qState.waitBanner.remainingSec} dtk`
       : isPaused
-        ? 'Antrean dijeda • Klik Lanjutkan untuk meneruskan'
+        ? 'Dijeda'
         : isRunning
-          ? 'Menyiapkan halaman target berikutnya...'
-          : 'Siap dijalankan kapan saja';
+          ? 'Menyiapkan...'
+          : 'Siap mulai';
     setTextIfChanged(standbyStatusEl, standbyMsg);
   }
 }
@@ -1727,7 +2055,7 @@ function buildKanbanCard(card, opts) {
       el(
         'div',
         {
-          className: 'qcard-status-line',
+          className: `qcard-status-line ${card.outcome === 'failed' ? 'status-error-box' : ''}`,
           title:
             card.outcome === 'failed' && stripAnsi(card.stepLabel) !== formatStatusOrError(card.stepLabel)
               ? `Detail teknis:\n${stripAnsi(card.stepLabel)}`
@@ -1928,8 +2256,6 @@ function renderSettingsAndHistory() {
   document.getElementById('set-break-sec').value = s.coolingBreakSec ?? 240;
   document.getElementById('set-cooldown-hours').value = s.cooldownHours ?? 24;
   document.getElementById('set-default-mode').value = s.executionMode || 'autofill';
-  const maxTabsEl = document.getElementById('set-max-tabs');
-  if (maxTabsEl) maxTabsEl.value = String(s.maxConcurrentTabs ?? 1);
   syncQuickDelayInputs();
   renderSettingsPresetsBar();
 
@@ -1961,7 +2287,7 @@ function renderSettingsAndHistory() {
     const rawCleanMsg = stripAnsi(h.message || '');
     const friendlyMsg = formatStatusOrError(h.message || '');
     const hasTechDetail = rawCleanMsg && rawCleanMsg !== friendlyMsg;
-    const fullHeadline = `${h.targetName} — ${h.productTitle || ''}`;
+    const fullHeadline = `${h.targetName} — ${cleanSpintaxPreview(h.productTitle || '').text}`;
     const isLong = fullHeadline.length > 75 || friendlyMsg.length > 95 || hasTechDetail;
     const isExp = state.expandedHistoryIds.has(h.id);
     const displayedHistoryText =
@@ -2443,41 +2769,82 @@ function renderEditingPhotoThumbs(productId) {
   });
 }
 
+async function prepareAndOptionallyStart({ autoStart = false } = {}) {
+  if (!state.selectedProductId) {
+    showToast('Pilih produk dulu.', true);
+    return;
+  }
+  if (state.selectedScope !== 'marketplace' && state.wizardGroupIds.size === 0) {
+    showToast('Pilih minimal 1 grup target.', true);
+    return;
+  }
+
+  try {
+    saveWizardPrefs();
+    const stepSettingsRes = await api('/api/settings', {
+      method: 'PUT',
+      body: {
+        delayGroupMinSec: Number(document.getElementById('wiz-delay-min').value),
+        delayGroupMaxSec: Number(document.getElementById('wiz-delay-max').value),
+        coolingBreakEvery: Number(document.getElementById('wiz-break-every').value),
+        coolingBreakSec: Number(document.getElementById('wiz-break-sec').value),
+        maxConcurrentTabs: state.selectedConcurrency,
+      },
+    });
+    state.settings = stepSettingsRes.data;
+    renderSidebarMeta();
+    renderSettingsAndHistory();
+
+    state.col3Filter = 'all';
+    state.focusedProcessingId = null;
+
+    const res = await api('/api/queue/prepare', {
+      method: 'POST',
+      body: {
+        accountId: state.selectedAccountId,
+        productId: state.selectedProductId,
+        scope: state.selectedScope,
+        groupIds: Array.from(state.wizardGroupIds),
+        executionMode: state.selectedExecMode,
+        enableMarketplaceCrosspost: document.getElementById('chk-enable-crosspost').checked,
+        respectCooldown: document.getElementById('chk-respect-cooldown').checked,
+      },
+    });
+    renderQueueBoard(res.data);
+    switchView('wizard');
+    setWizardStep(4);
+
+    if (autoStart) {
+      await api('/api/queue/start', { method: 'POST' });
+      showToast(`Berjalan • ${res.data.counts.total} target (${state.selectedConcurrency} Tab)`);
+    } else {
+      showToast(`${res.data.counts.total} kartu disusun.`);
+    }
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function quickLaunchProduct(productId, autoStart = true) {
+  state.selectedProductId = productId;
+  if (state.selectedScope !== 'marketplace' && state.wizardGroupIds.size === 0) {
+    const joined = state.groupStore.groups.filter((g) => !g.isBlacklisted && g.joined);
+    joined.forEach((g) => state.wizardGroupIds.add(g.id));
+  }
+  renderCatalogAndWizardProducts();
+  renderWizardGroupPicker();
+  if (state.selectedScope !== 'marketplace' && state.wizardGroupIds.size === 0) {
+    switchView('wizard');
+    setWizardStep(3);
+    showToast('Pilih grup target dulu.', true);
+    return;
+  }
+  await prepareAndOptionallyStart({ autoStart });
+}
+
 // ── Event Wiring & Bootstrap ────────────────────────────────────────────
 
 function wireEvents() {
-  // Sidebar smooth hide / reveal + auto-minimize on workspace click or Escape
-  document
-    .getElementById('btn-hide-sidebar')
-    .addEventListener('click', () => setSidebarCollapsed(true));
-  document
-    .getElementById('btn-show-sidebar')
-    .addEventListener('click', (e) => {
-      e.stopPropagation();
-      setSidebarCollapsed(false);
-    });
-
-  document.addEventListener('click', (e) => {
-    if (state.sidebarCollapsed) return;
-    if (window.getSelection && window.getSelection().toString()) return;
-    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-    const ignored = path.some(
-      (node) =>
-        node instanceof Element &&
-        (node.id === 'app-sidebar' ||
-          node.id === 'sidebar-reveal-bar' ||
-          node.tagName === 'DIALOG')
-    );
-    if (ignored) return;
-    setSidebarCollapsed(true);
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || state.sidebarCollapsed) return;
-    if (document.querySelector('dialog[open]')) return;
-    setSidebarCollapsed(true);
-  });
-
   // Stack toggles across Processing, Finished, History, and Master Groups
   document
     .getElementById('btn-toggle-processing-stack')
@@ -2494,13 +2861,25 @@ function wireEvents() {
     renderMasterGroupsTable();
   });
 
+  // Column 3 1-Click Status Filters (Toolbar Stat Pills + Column 3 Mini Chips)
+  document.querySelectorAll('[data-col3-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.col3Filter;
+      if (btn.classList.contains('stat-clickable') && state.col3Filter === target) {
+        setCol3Filter('all');
+      } else {
+        setCol3Filter(target);
+      }
+    });
+  });
+
   // Save Custom Settings Preset
   document.getElementById('btn-save-custom-setting-preset').addEventListener('click', async () => {
     const name = await promptModal({
-      title: 'Simpan Preset Setelan Baru',
-      label: 'Nama Preset Setelan',
-      placeholder: 'Contoh: Mode Malam Santai / Blast Pagi',
-      okText: 'Simpan Preset',
+      title: 'Simpan Preset',
+      label: 'Nama Preset',
+      placeholder: 'Blast Pagi',
+      okText: 'Simpan',
     });
     if (!name) return;
 
@@ -2513,7 +2892,7 @@ function wireEvents() {
       coolingBreakSec: Number(document.getElementById('set-break-sec').value),
       cooldownHours: Number(document.getElementById('set-cooldown-hours').value),
       executionMode: document.getElementById('set-default-mode').value,
-      maxConcurrentTabs: Number(document.getElementById('set-max-tabs')?.value) || 1,
+      maxConcurrentTabs: state.selectedConcurrency,
     };
 
     const existing = loadCustomSettingPresets();
@@ -2602,54 +2981,16 @@ function wireEvents() {
     renderWizardGroupPicker();
   });
 
-  // Prepare Queue Board -> Step 4
-  document.getElementById('btn-prepare-board').addEventListener('click', async () => {
-    if (!state.selectedProductId) {
-      showToast('Pilih produk terlebih dahulu di Tahap 2.', true);
-      return;
-    }
-    if (state.selectedScope !== 'marketplace' && state.wizardGroupIds.size === 0) {
-      showToast('Pilih minimal 1 grup target untuk diposting.', true);
-      return;
-    }
+  // Prepare Queue Board -> Step 4 (Susun Saja vs Susun & Jalankan)
+  document
+    .getElementById('btn-prepare-board')
+    .addEventListener('click', () => void prepareAndOptionallyStart({ autoStart: false }));
+  document
+    .getElementById('btn-prepare-and-start')
+    .addEventListener('click', () => void prepareAndOptionallyStart({ autoStart: true }));
+  document.getElementById('btn-new-batch').addEventListener('click', () => setWizardStep(2));
 
-    try {
-      // Save Step 3 delay & parallel concurrency inputs before preparing board
-      const stepSettingsRes = await api('/api/settings', {
-        method: 'PUT',
-        body: {
-          delayGroupMinSec: Number(document.getElementById('wiz-delay-min').value),
-          delayGroupMaxSec: Number(document.getElementById('wiz-delay-max').value),
-          coolingBreakEvery: Number(document.getElementById('wiz-break-every').value),
-          coolingBreakSec: Number(document.getElementById('wiz-break-sec').value),
-          maxConcurrentTabs: state.selectedConcurrency,
-        },
-      });
-      state.settings = stepSettingsRes.data;
-      renderSidebarMeta();
-      renderSettingsAndHistory();
-
-      const res = await api('/api/queue/prepare', {
-        method: 'POST',
-        body: {
-          accountId: state.selectedAccountId,
-          productId: state.selectedProductId,
-          scope: state.selectedScope,
-          groupIds: Array.from(state.wizardGroupIds),
-          executionMode: state.selectedExecMode,
-          enableMarketplaceCrosspost: document.getElementById('chk-enable-crosspost').checked,
-          respectCooldown: document.getElementById('chk-respect-cooldown').checked,
-        },
-      });
-      renderQueueBoard(res.data);
-      setWizardStep(4);
-      showToast(`Berhasil menyusun ${res.data.counts.total} kartu di Papan Eksekusi!`);
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  });
-
-  // Delay Presets, Parallel Tab Picker (1–5) & Live Board Delay Panel
+  // Delay Presets, Parallel Tab Picker (1–5) & Floating Board Delay Popover
   const DELAY_PRESETS = {
     turbo5: { min: 5, max: 10, every: 0, sec: 120, conc: 5 },
     fast: { min: 5, max: 10, every: 0, sec: 120, conc: 1 },
@@ -2657,19 +2998,25 @@ function wireEvents() {
     safe: { min: 55, max: 110, every: 5, sec: 240, conc: 1 },
   };
 
+  function toggleBoardDelayPanel(forceOpen) {
+    const panel = document.getElementById('board-delay-panel');
+    const toggleBtn = document.getElementById('btn-toggle-board-delay');
+    const shouldShow =
+      typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !shouldShow);
+    toggleBtn.setAttribute('aria-expanded', String(shouldShow));
+    if (shouldShow) syncQuickDelayInputs();
+  }
+
   document.querySelectorAll('[data-concurrency-picker] .conc-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       const val = Number(btn.dataset.conc) || 1;
       setConcurrencyPills(val);
       const picker = btn.closest('[data-concurrency-picker]')?.dataset.concurrencyPicker;
       if (picker === 'board') {
-        void applyBoardDelayLive();
+        void applyBoardDelayLive(true);
       } else {
-        showToast(
-          val > 1
-            ? `Mode paralel ${val} tab bersamaan dipilih.`
-            : 'Mode 1 tab berurutan dipilih.'
-        );
+        showToast(`${val} Tab dipilih`);
       }
     });
   });
@@ -2686,28 +3033,14 @@ function wireEvents() {
       }
       if (p.conc) setConcurrencyPills(p.conc);
       if (!document.getElementById('board-delay-panel').classList.contains('hidden')) {
-        void applyBoardDelayLive();
+        void applyBoardDelayLive(true);
       } else {
-        showToast(
-          p.conc > 1
-            ? `Preset Super Cepat dipilih (${p.conc} Tab • ${p.min}–${p.max} dtk).`
-            : `Preset delay dipilih (${p.min}–${p.max} dtk).`
-        );
+        showToast(`${p.conc} Tab • ${p.min}–${p.max}s`);
       }
     });
   });
 
-  function toggleBoardDelayPanel(forceOpen) {
-    const panel = document.getElementById('board-delay-panel');
-    const toggleBtn = document.getElementById('btn-toggle-board-delay');
-    const shouldShow =
-      typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !shouldShow);
-    toggleBtn.setAttribute('aria-expanded', String(shouldShow));
-    if (shouldShow) syncQuickDelayInputs();
-  }
-
-  async function applyBoardDelayLive() {
+  async function applyBoardDelayLive(autoClose = true) {
     try {
       const prevTabs = Number(state.settings.maxConcurrentTabs) || 1;
       const minVal = Number(document.getElementById('board-delay-min').value);
@@ -2729,7 +3062,6 @@ function wireEvents() {
       renderSidebarMeta();
       renderSettingsAndHistory();
 
-      // Skip active wait immediately if user raised concurrency, disabled cooling break, or lowered delay below remaining wait
       if (
         state.queue?.waitBanner &&
         (res.data.maxConcurrentTabs > prevTabs ||
@@ -2739,15 +3071,39 @@ function wireEvents() {
         await api('/api/queue/skip-wait', { method: 'POST' });
       }
 
-      const tabsLabel =
-        res.data.maxConcurrentTabs > 1 ? `${res.data.maxConcurrentTabs} Tab Paralel • ` : '';
-      showToast(
-        `Pengaturan langsung aktif (${tabsLabel}${res.data.delayGroupMinSec}–${res.data.delayGroupMaxSec} dtk)!`
-      );
+      if (autoClose) toggleBoardDelayPanel(false);
+      showToast(`${res.data.maxConcurrentTabs} Tab • ${res.data.delayGroupMinSec}–${res.data.delayGroupMaxSec}s`);
     } catch (err) {
       showToast(err.message, true);
     }
   }
+
+  document
+    .getElementById('btn-close-board-delay')
+    .addEventListener('click', () => toggleBoardDelayPanel(false));
+
+  // Close floating popovers cleanly on outside click or Escape
+  document.addEventListener('click', (e) => {
+    const delayAnchor = document.getElementById('board-delay-anchor');
+    const delayPanel = document.getElementById('board-delay-panel');
+    if (delayPanel && !delayPanel.classList.contains('hidden') && !delayAnchor?.contains(e.target)) {
+      toggleBoardDelayPanel(false);
+    }
+    const clearAnchor = document.getElementById('clear-groups-anchor');
+    const clearMenu = document.getElementById('clear-groups-popover');
+    if (clearMenu && !clearMenu.classList.contains('hidden') && !clearAnchor?.contains(e.target)) {
+      clearMenu.classList.add('hidden');
+      document.getElementById('btn-clear-groups-menu')?.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      toggleBoardDelayPanel(false);
+      document.getElementById('clear-groups-popover')?.classList.add('hidden');
+      document.getElementById('btn-clear-groups-menu')?.setAttribute('aria-expanded', 'false');
+    }
+  });
 
   document
     .getElementById('btn-toggle-board-delay')
@@ -3150,15 +3506,36 @@ function wireEvents() {
     }
   }
 
-  document.getElementById('btn-clear-all-groups').addEventListener('click', () => {
-    void handleClearGroups('all');
+  // Consolidated Clear Groups Popover Menu + Post Checked Groups CTA
+  document.getElementById('btn-clear-groups-menu')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const menu = document.getElementById('clear-groups-popover');
+    const open = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !open);
+    e.currentTarget.setAttribute('aria-expanded', String(open));
   });
 
   document.querySelectorAll('[data-action="clear-scraped"]').forEach((btn) => {
-    btn.addEventListener('click', () => void handleClearGroups('scraped'));
+    btn.addEventListener('click', () => {
+      document.getElementById('clear-groups-popover')?.classList.add('hidden');
+      void handleClearGroups('scraped');
+    });
   });
   document.querySelectorAll('[data-action="clear-all-groups"]').forEach((btn) => {
-    btn.addEventListener('click', () => void handleClearGroups('all'));
+    btn.addEventListener('click', () => {
+      document.getElementById('clear-groups-popover')?.classList.add('hidden');
+      void handleClearGroups('all');
+    });
+  });
+
+  document.getElementById('btn-post-checked-groups')?.addEventListener('click', () => {
+    if (!state.checkedGroupIds.size) return;
+    state.wizardGroupIds = new Set(state.checkedGroupIds);
+    saveWizardPrefs();
+    renderWizardGroupPicker();
+    switchView('wizard');
+    setWizardStep(state.selectedProductId ? 3 : 2);
+    showToast(`${state.wizardGroupIds.size} grup siap diposting.`);
   });
 
   document.getElementById('btn-save-checked-as-preset').addEventListener('click', async () => {
@@ -3259,14 +3636,14 @@ function wireEvents() {
           coolingBreakSec: Number(document.getElementById('set-break-sec').value),
           cooldownHours: Number(document.getElementById('set-cooldown-hours').value),
           executionMode: document.getElementById('set-default-mode').value,
-          maxConcurrentTabs: Number(document.getElementById('set-max-tabs')?.value) || 1,
+          maxConcurrentTabs: state.selectedConcurrency,
         },
       });
       state.settings = res.data;
       renderSidebarMeta();
       syncQuickDelayInputs();
       renderSettingsPresetsBar();
-      showToast('Pengaturan ritme keamanan berhasil disimpan!');
+      showToast('Setelan disimpan.');
     } catch (err) {
       showToast(err.message, true);
     }
@@ -3303,7 +3680,7 @@ function wireEvents() {
 }
 
 async function init() {
-  setSidebarCollapsed(state.sidebarCollapsed);
+  setupAppleDrawer();
   setupDialogs();
   setupCategoryCombobox();
   setupGroupTabs();
@@ -3325,6 +3702,8 @@ async function init() {
     document.getElementById('card-mode-autofill').classList.toggle('selected', state.selectedExecMode === 'autofill');
     document.getElementById('card-mode-autopost').classList.toggle('selected', state.selectedExecMode === 'autopost');
 
+    restoreWizardPrefs();
+
     renderSidebarMeta();
     renderAccountsEverywhere();
     renderCatalogAndWizardProducts();
@@ -3332,12 +3711,16 @@ async function init() {
     renderSettingsAndHistory();
     renderQueueBoard(res.data.queue);
 
-    // If a queue is already active on refresh, jump right to Step 4 Board
+    // Jump right to active Step 4 board, OR auto-skip Step 1 when only 1 account exists!
     if (res.data.queue?.cards?.length > 0) {
       setWizardStep(4);
+    } else if (state.accounts.length === 1) {
+      setWizardStep(2);
+    } else {
+      setWizardStep(1);
     }
   } catch (err) {
-    showToast(`Gagal memuat data awal: ${err.message}`, true);
+    showToast(`Gagal memuat data: ${err.message}`, true);
   }
 }
 
