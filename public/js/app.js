@@ -198,7 +198,17 @@ function showToast(message, isError = false) {
     text: message,
   });
   stack.append(item);
-  setTimeout(() => item.remove(), 3600);
+  setTimeout(async () => {
+    item.classList.add('toast-leaving');
+    const anims = item.getAnimations ? item.getAnimations() : [];
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+    }
+    item.remove();
+  }, 3200);
 }
 
 async function api(url, options = {}) {
@@ -567,61 +577,71 @@ function renderStackedDeck({
   );
 }
 
-// ── Floating Apple Glass Navigation Drawer (Native Modal <dialog>) ──────
+// ── Floating Apple Glass Navigation Drawer (Top-Layer Spring Slide) ─────
+let supportsDisplayTransitionCache;
+function canTransitionDisplay() {
+  if (supportsDisplayTransitionCache !== undefined) return supportsDisplayTransitionCache;
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false;
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransitionCache = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransitionCache;
+}
+
+function supportsTopLayerExit() {
+  return window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay();
+}
+
+async function closeTopLayerDialog(dialog) {
+  if (!dialog || !dialog.open) return;
+  if (!supportsTopLayerExit()) {
+    dialog.setAttribute('data-closing', '');
+    const animations = dialog.getAnimations({ subtree: true });
+    if (animations.length > 0) {
+      await Promise.race([
+        Promise.allSettled(animations.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 600)),
+      ]);
+    }
+    if (!dialog.hasAttribute('data-closing')) return;
+    dialog.removeAttribute('data-closing');
+  }
+  dialog.close();
+}
+
 let drawerApi = { open: () => {}, close: () => {} };
 
 function setupAppleDrawer() {
   const drawer = document.getElementById('app-sidebar');
-  const scroller = document.getElementById('drawer-scroller');
   const sheet = document.getElementById('drawer-sheet');
   const closeBtn = document.getElementById('btn-hide-sidebar');
   const openBtns = Array.from(document.querySelectorAll('[data-open-drawer]'));
-  if (!drawer || !scroller || !sheet) return;
+  if (!drawer || !sheet) return;
 
   const setExpanded = (val) => {
     openBtns.forEach((b) => b.setAttribute('aria-expanded', String(val)));
   };
 
-  async function openDrawer() {
+  function openDrawer() {
+    drawer.removeAttribute('data-closing');
     if (drawer.open) return;
     drawer.showModal();
-    if (!CSS.supports('scroll-initial-target', 'nearest')) {
-      scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' });
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    }
-    scroller.scrollTo({ left: 0, behavior: 'auto' });
+    setExpanded(true);
   }
 
   function closeDrawer() {
     if (!drawer.open) return;
-    scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' });
+    setExpanded(false);
+    void closeTopLayerDialog(drawer);
   }
 
-  const visibleThreshold = 1 / Math.max(window.innerWidth, 320);
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const entry = entries.at(-1);
-      if (!entry) return;
-      if (entry.intersectionRatio < visibleThreshold && drawer.open) {
-        drawer.close();
-        setExpanded(false);
-      } else if (entry.intersectionRatio >= 0.98) {
-        setExpanded(true);
-      }
-    },
-    { root: drawer, threshold: [visibleThreshold, 0.98] }
-  );
-  observer.observe(sheet);
-
-  if (!CSS.supports('animation-timeline: scroll()')) {
-    scroller.addEventListener('scroll', () => {
-      const w = sheet.offsetWidth || 300;
-      const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / w));
-      drawer.style.setProperty('--drawer-backdrop', String(ratio));
-    });
-  }
-
-  openBtns.forEach((btn) => btn.addEventListener('click', () => void openDrawer()));
+  openBtns.forEach((btn) => btn.addEventListener('click', () => openDrawer()));
   closeBtn?.addEventListener('click', () => closeDrawer());
   drawer.addEventListener('click', (event) => {
     if (!sheet.contains(event.target)) closeDrawer();
@@ -632,6 +652,7 @@ function setupAppleDrawer() {
       closeDrawer();
     }
   });
+  drawer.addEventListener('close', () => setExpanded(false));
 
   drawerApi = { open: openDrawer, close: closeDrawer };
 }

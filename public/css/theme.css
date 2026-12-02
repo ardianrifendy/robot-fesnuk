@@ -54,6 +54,13 @@
   --radius-sm: 9px;
   --radius-pill: 999px;
 
+  /* Apple Signature Physics Curves */
+  --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 0.22s;
+  --dur-mid: 0.36s;
+  --dur-drawer: 0.44s;
+
   --shadow-glass:
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
     0 8px 28px rgba(15, 23, 42, 0.055),
@@ -158,91 +165,90 @@ body {
   animation: spin 1s linear infinite;
 }
 
-.hidden {
+.hidden:not(.glass-popover) {
   display: none !important;
 }
 
-/* ── Floating Apple Glass Navigation Drawer (Native Modal <dialog>) ────── */
+/* ── Floating Apple Glass Navigation Drawer (Top-Layer Spring Slide) ───── */
 .apple-drawer {
-  --drawer-width: min(304px, 82dvw, calc(100dvw - 24px));
-  --drawer-backdrop: 0;
+  --drawer-width: min(296px, 82dvw, calc(100dvw - 24px));
   inset: 0;
-  width: auto;
-  height: auto;
+  width: 100%;
+  height: 100%;
   max-width: none;
   max-height: none;
   margin: 0;
-  padding: 0;
+  padding: 12px;
   background: transparent;
   border: 0;
-  overflow: visible;
+  overflow: hidden;
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: var(--dur-drawer);
+  transition-timing-function: var(--ease-apple);
+  transition-behavior: allow-discrete;
 }
 
 .apple-drawer::backdrop {
-  background: rgba(15, 23, 42, 0.24);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
-  opacity: var(--drawer-backdrop);
+  background: rgba(15, 23, 42, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: var(--dur-drawer);
+  transition-timing-function: var(--ease-apple);
+  transition-behavior: allow-discrete;
 }
 
-.drawer-scroller {
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--drawer-width) 100%;
-  overflow-x: scroll;
-  overscroll-behavior: none;
-  scrollbar-width: none;
-  scroll-snap-type: x mandatory;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .drawer-scroller {
-    scroll-behavior: smooth;
-  }
-}
-
-.drawer-scroller::after {
-  content: '';
-  scroll-snap-align: end;
-  scroll-initial-target: nearest;
-}
-
-.drawer-sheet {
+.apple-drawer .drawer-sheet {
+  width: var(--drawer-width);
   height: calc(100svh - 24px);
-  margin: 12px 0 12px 12px;
   padding: 20px 16px 18px;
   border-radius: 24px;
-  background: rgba(250, 252, 255, 0.82);
+  background: rgba(250, 252, 255, 0.84);
   backdrop-filter: blur(32px) saturate(200%);
   -webkit-backdrop-filter: blur(32px) saturate(200%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow: var(--shadow-float);
   display: flex;
   flex-direction: column;
   gap: 20px;
   overflow-y: auto;
-  scroll-snap-align: start;
   scrollbar-width: none;
+  opacity: 0;
+  transform: translateX(-106%) scale(0.98);
+  transition-property: transform, opacity;
+  transition-duration: var(--dur-drawer);
+  transition-timing-function: var(--ease-apple);
+  will-change: transform, opacity;
 }
 
-@supports (animation-timeline: scroll()) {
-  .apple-drawer {
-    timeline-scope: --drawer-fade;
-    animation: fade-drawer-backdrop linear both;
-    animation-timeline: --drawer-fade;
-  }
+.apple-drawer[open]:not([data-closing]) {
+  opacity: 1;
+}
 
-  .drawer-scroller {
-    scroll-timeline: --drawer-fade x;
-  }
+.apple-drawer[open]:not([data-closing])::backdrop {
+  background: rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
 
-  @keyframes fade-drawer-backdrop {
-    0% {
-      --drawer-backdrop: 1;
-    }
-    100% {
-      --drawer-backdrop: 0;
-    }
+.apple-drawer[open]:not([data-closing]) .drawer-sheet {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+@starting-style {
+  .apple-drawer[open]:not([data-closing]) {
+    opacity: 0;
+  }
+  .apple-drawer[open]:not([data-closing])::backdrop {
+    background: rgba(15, 23, 42, 0);
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
+  .apple-drawer[open]:not([data-closing]) .drawer-sheet {
+    opacity: 0;
+    transform: translateX(-106%) scale(0.98);
   }
 }
 
@@ -394,10 +400,22 @@ body {
 .view-section {
   display: none;
   width: 100%;
+  opacity: 0;
+  transform: translateY(10px) scale(0.992);
+  transition: opacity var(--dur-mid) var(--ease-spring), transform var(--dur-mid) var(--ease-spring);
 }
 
 .view-section.active {
   display: block;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  .view-section.active {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
 }
 
 /* ── Single-Row Compact Glass Topbar ───────────────────────────────────── */
@@ -781,10 +799,22 @@ body {
 /* ── Wizard Stages ─────────────────────────────────────────────────────── */
 .wizard-stage {
   display: none;
+  opacity: 0;
+  transform: translateY(12px) scale(0.992);
+  transition: opacity var(--dur-mid) var(--ease-spring), transform var(--dur-mid) var(--ease-spring);
 }
 
 .wizard-stage.active {
   display: block;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  .wizard-stage.active {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
 }
 
 .stage-card {
@@ -1204,7 +1234,7 @@ input[type='radio']:checked::before {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* Floating Glass Popover (Never Pushes Kanban Board!) */
+/* Floating Glass Popover (Silky Entry & Exit with allow-discrete) */
 .popover-anchor {
   position: relative;
   display: inline-flex;
@@ -1226,11 +1256,33 @@ input[type='radio']:checked::before {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transform-origin: top left;
+  transition-property: opacity, transform, display;
+  transition-duration: 0.28s;
+  transition-timing-function: var(--ease-spring);
+  transition-behavior: allow-discrete;
 }
 
 .glass-popover.popover-right {
   left: auto;
   right: 0;
+  transform-origin: top right;
+}
+
+.glass-popover.hidden {
+  display: none;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.95);
+  pointer-events: none;
+}
+
+@starting-style {
+  .glass-popover:not(.hidden) {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+  }
 }
 
 .glass-popover.popover-menu {
@@ -1927,7 +1979,13 @@ input[type='radio']:checked::before {
   gap: 8px;
   cursor: pointer;
   transform-origin: top center;
-  transition: margin-top 0.18s ease, background-color 0.15s ease, transform 0.18s ease, border-color 0.15s ease;
+  opacity: 1;
+  transition:
+    margin-top 0.28s var(--ease-apple),
+    background-color 0.2s ease,
+    transform 0.3s var(--ease-spring),
+    opacity 0.28s var(--ease-spring),
+    border-color 0.2s ease;
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.04);
 }
 
@@ -2005,7 +2063,13 @@ input[type='radio']:checked::before {
   gap: 5px;
   cursor: pointer;
   width: 100%;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    opacity 0.28s var(--ease-spring),
+    transform 0.28s var(--ease-spring);
 }
 
 .deck-more-pill:hover {
@@ -2024,6 +2088,27 @@ input[type='radio']:checked::before {
   flex-direction: column;
   gap: 9px;
   box-shadow: var(--shadow-card);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.3s var(--ease-spring),
+    transform 0.32s var(--ease-spring),
+    box-shadow 0.22s var(--ease-apple),
+    border-color 0.2s ease;
+}
+
+@starting-style {
+  .queue-card,
+  .process-standby-card,
+  .deck-peek-card,
+  .deck-more-pill,
+  .history-item,
+  .group-row,
+  .product-card,
+  .selectable-card {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
 }
 
 .queue-card.state-processing,
@@ -2224,6 +2309,17 @@ input[type='radio']:checked::before {
   flex-direction: column;
   padding: 0;
   overflow: hidden;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.32s var(--ease-spring),
+    transform 0.32s var(--ease-spring),
+    box-shadow 0.24s var(--ease-apple);
+}
+
+.product-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-float);
 }
 
 .product-thumb {
@@ -2412,6 +2508,13 @@ input[type='radio']:checked::before {
   border: 1px solid var(--glass-hairline);
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.84);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.28s var(--ease-spring),
+    transform 0.28s var(--ease-spring),
+    background-color 0.18s ease,
+    border-color 0.18s ease;
 }
 
 .group-row.blacklisted {
@@ -2545,6 +2648,9 @@ input[type='radio']:checked::before {
   flex-direction: column;
   gap: 6px;
   font-size: 0.82rem;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 0.28s var(--ease-spring), transform 0.28s var(--ease-spring);
 }
 
 .history-item.state-done {
@@ -2712,7 +2818,7 @@ input[type='radio']:checked::before {
   font-weight: 600;
 }
 
-/* ── Native Apple Glass <dialog> Modals ────────────────────────────────── */
+/* ── Native Apple Glass <dialog> Modals (Spring Top-Layer Transitions) ─── */
 dialog:not(.apple-drawer) {
   border: none;
   padding: 0;
@@ -2721,12 +2827,45 @@ dialog:not(.apple-drawer) {
   width: 100%;
   margin: auto;
   overflow: visible;
+  opacity: 0;
+  transform: translateY(14px) scale(0.95);
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.34s;
+  transition-timing-function: var(--ease-spring);
+  transition-behavior: allow-discrete;
+}
+
+dialog:not(.apple-drawer)[open]:not([data-closing]) {
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
 dialog:not(.apple-drawer)::backdrop {
-  background: rgba(15, 23, 42, 0.28);
+  background: rgba(15, 23, 42, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.32s;
+  transition-timing-function: var(--ease-apple);
+  transition-behavior: allow-discrete;
+}
+
+dialog:not(.apple-drawer)[open]:not([data-closing])::backdrop {
+  background: rgba(15, 23, 42, 0.26);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+@starting-style {
+  dialog:not(.apple-drawer)[open]:not([data-closing]) {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  dialog:not(.apple-drawer)[open]:not([data-closing])::backdrop {
+    background: rgba(15, 23, 42, 0);
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
 }
 
 .dialog-box {
@@ -2765,7 +2904,7 @@ dialog:not(.apple-drawer)::backdrop {
   border-top: 1px solid var(--glass-hairline);
 }
 
-/* ── Apple Glass Toast Notifications ───────────────────────────────────── */
+/* ── Apple Glass Toast Notifications (Smooth Entry & Exit) ─────────────── */
 .toast-stack {
   position: fixed;
   right: 20px;
@@ -2778,10 +2917,10 @@ dialog:not(.apple-drawer)::backdrop {
 }
 
 .toast {
-  background: rgba(255, 255, 255, 0.90);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(24px) saturate(200%);
   -webkit-backdrop-filter: blur(24px) saturate(200%);
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.94);
   color: var(--text-main);
   padding: 10px 16px;
   border-radius: var(--radius-pill);
@@ -2791,6 +2930,21 @@ dialog:not(.apple-drawer)::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 0.28s var(--ease-spring), transform 0.32s var(--ease-spring);
+}
+
+@starting-style {
+  .toast {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+
+.toast.toast-leaving {
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
 }
 
 .toast::before {
@@ -2843,10 +2997,16 @@ dialog:not(.apple-drawer)::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+  .view-section,
+  .wizard-stage,
+  .glass-popover,
+  .apple-drawer,
+  .apple-drawer .drawer-sheet,
+  dialog:not(.apple-drawer),
+  .queue-card,
+  .process-standby-card,
+  .toast {
+    transform: none !important;
+    transition-duration: 0.16s !important;
   }
 }

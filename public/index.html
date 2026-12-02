@@ -12,60 +12,58 @@
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
 
-  <!-- Floating Apple Glass Navigation Drawer (Native Modal <dialog> per Modern Web Guidance) -->
+  <!-- Floating Apple Glass Navigation Drawer (Native Modal <dialog> + @starting-style) -->
   <dialog class="apple-drawer" id="app-sidebar" aria-label="Menu Utama">
-    <div class="drawer-scroller" id="drawer-scroller">
-      <aside class="drawer-sheet" id="drawer-sheet">
-        <div class="brand-box">
-          <div class="brand-logo" aria-hidden="true">
-            <span class="material-symbols-rounded">rocket_launch</span>
-          </div>
-          <div class="brand-text">
-            <div class="brand-title">FB Poster</div>
-            <div class="brand-sub">Studio V4</div>
-          </div>
-          <button type="button" class="icon-btn drawer-close-btn" id="btn-hide-sidebar" aria-label="Tutup Menu" autofocus>
-            <span class="material-symbols-rounded" aria-hidden="true">close</span>
-          </button>
+    <aside class="drawer-sheet" id="drawer-sheet">
+      <div class="brand-box">
+        <div class="brand-logo" aria-hidden="true">
+          <span class="material-symbols-rounded">rocket_launch</span>
         </div>
+        <div class="brand-text">
+          <div class="brand-title">FB Poster</div>
+          <div class="brand-sub">Studio V4</div>
+        </div>
+        <button type="button" class="icon-btn drawer-close-btn" id="btn-hide-sidebar" aria-label="Tutup Menu" autofocus>
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
 
-        <nav class="nav-list" aria-label="Navigasi">
-          <button type="button" class="nav-item active" data-view="wizard">
-            <span class="material-symbols-rounded" aria-hidden="true">view_kanban</span>
-            <span>Posting</span>
-            <span class="nav-badge hidden" id="nav-running-badge">Aktif</span>
-          </button>
-          <button type="button" class="nav-item" data-view="catalog">
-            <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
-            <span>Katalog</span>
-            <span class="nav-count" id="nav-product-count">0</span>
-          </button>
-          <button type="button" class="nav-item" data-view="groups">
-            <span class="material-symbols-rounded" aria-hidden="true">groups</span>
-            <span>Grup</span>
-            <span class="nav-count" id="nav-group-count">0</span>
-          </button>
-          <button type="button" class="nav-item" data-view="accounts">
-            <span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span>
-            <span>Akun</span>
-          </button>
-          <button type="button" class="nav-item" data-view="settings">
-            <span class="material-symbols-rounded" aria-hidden="true">tune</span>
-            <span>Setelan</span>
-          </button>
-        </nav>
+      <nav class="nav-list" aria-label="Navigasi">
+        <button type="button" class="nav-item active" data-view="wizard">
+          <span class="material-symbols-rounded" aria-hidden="true">view_kanban</span>
+          <span>Posting</span>
+          <span class="nav-badge hidden" id="nav-running-badge">Aktif</span>
+        </button>
+        <button type="button" class="nav-item" data-view="catalog">
+          <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
+          <span>Katalog</span>
+          <span class="nav-count" id="nav-product-count">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="groups">
+          <span class="material-symbols-rounded" aria-hidden="true">groups</span>
+          <span>Grup</span>
+          <span class="nav-count" id="nav-group-count">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="accounts">
+          <span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span>
+          <span>Akun</span>
+        </button>
+        <button type="button" class="nav-item" data-view="settings">
+          <span class="material-symbols-rounded" aria-hidden="true">tune</span>
+          <span>Setelan</span>
+        </button>
+      </nav>
 
-        <div class="sidebar-footer">
-          <div class="safety-pill">
-            <span class="material-symbols-rounded" aria-hidden="true">verified_user</span>
-            <div>
-              <strong id="sidebar-mode-label">Auto-Fill</strong>
-              <small id="sidebar-delay-label">1 Tab • 55–110 dtk</small>
-            </div>
+      <div class="sidebar-footer">
+        <div class="safety-pill">
+          <span class="material-symbols-rounded" aria-hidden="true">verified_user</span>
+          <div>
+            <strong id="sidebar-mode-label">Auto-Fill</strong>
+            <small id="sidebar-delay-label">1 Tab • 55–110 dtk</small>
           </div>
         </div>
-      </aside>
-    </div>
+      </div>
+    </aside>
   </dialog>
 
   <div class="app-shell">
