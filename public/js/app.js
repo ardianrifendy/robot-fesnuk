@@ -119,26 +119,31 @@ async function api(url, options = {}) {
 
 // ── Native <dialog> Light-Dismiss Fallback + M3 Confirm/Prompt Modals ───
 const MARKETPLACE_CATEGORIES = [
-  'Elektronik & Komputer',
-  'Handphone & Aksesoris',
-  'Tablet & E-Reader',
-  'Laptop & Aksesoris',
-  'Kamera & Fotografi',
-  'Video Game & Konsol',
-  'Pakaian & Aksesoris',
-  'Sepatu Pria',
-  'Sepatu Wanita',
+  'Telepon seluler',
+  'Elektronik & komputer',
+  'Video Game',
+  'Komponen otomotif',
+  'Peralatan rumah tangga',
+  'Peralatan',
+  'Mebel',
+  'Pakaian & Sepatu Pria',
+  'Pakaian & Sepatu Wanita',
   'Tas & Koper',
-  'Jam Tangan & Perhiasan',
-  'Rumah Tangga',
-  'Mebel & Furnitur',
-  'Peralatan Dapur',
-  'Hobi & Koleksi',
-  'Olahraga & Outdoor',
-  'Suku Cadang Otomotif',
+  'Perhiasan & Aksesori',
   'Kesehatan & Kecantikan',
-  'Perlengkapan Bayi & Anak',
+  'Bayi & Anak-Anak',
   'Mainan & Game',
+  'Olahraga & Outdoor',
+  'Sepeda',
+  'Alat Musik',
+  'Barang Antik & Koleksi',
+  'Buku, Film, & Musik',
+  'Kebutuhan Hewan Peliharaan',
+  'Perkakas',
+  'Kebun',
+  'Seni & Kerajinan',
+  'Cuci Gudang',
+  'Lain-lain',
 ];
 
 function setupDialogs() {
@@ -1953,7 +1958,7 @@ const BUILTIN_PRODUCT_TEMPLATES = [
     name: 'HP / Gadget Baru (BNIB)',
     values: {
       condition: 'new',
-      category: 'Handphone & Aksesoris',
+      category: 'Telepon seluler',
       meetupPublic: true,
       description: `{Ready|Bismillah dijual|Ready stok} {judul}
 Kondisi: {Baru Segel Resmi (BNIB)|100% Baru Brand New In Box|Baru Segel Original}
@@ -1971,7 +1976,7 @@ Harga: {harga} ({Nego tipis sopan|Nego bensin halus|Siap nego tipis})
     name: 'Gadget Bekas / Like New',
     values: {
       condition: 'used_like_new',
-      category: 'Handphone & Aksesoris',
+      category: 'Telepon seluler',
       meetupPublic: true,
       description: `{Dijual|Ready unit pilihan|Permisi numpang lapak,} {judul}
 Harga: {harga} ({Nego tipis sopan|Nego halus setelah cek|Bisa nego tipis})

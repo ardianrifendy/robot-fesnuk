@@ -1,10 +1,13 @@
 import {
   RX,
   fillAutocompleteField,
+  fillDescriptionField,
   fillReactField,
   findFieldByLabel,
+  findVisibleButton,
   humanPause,
   selectCondition,
+  selectMarketplaceCategory,
   sleep,
 } from './selectors.js';
 
@@ -85,26 +88,29 @@ export async function postToMarketplace(
       await fillReactField(priceField, variant.priceDigits, settings);
     }
 
-    if (variant.category) {
-      await fillAutocompleteField(page, page, RX.categoryLabel, variant.category, settings).catch(() => false);
-    }
+    // Always select Category on Marketplace (required by Facebook to unlock Berikutnya!)
+    await selectMarketplaceCategory(page, variant.category, variant.title, settings);
 
     await selectCondition(page, page, variant.conditionKey, settings).catch(() => false);
 
     // Expand "Detail selengkapnya" if collapsed so Keterangan & Meetup appear
-    const moreBtn = page.locator('span, div[role="button"]').filter({ hasText: RX.moreDetailsBtn }).first();
-    if (await moreBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+    const moreBtn = page.locator('[role="button"], span').filter({ hasText: RX.moreDetailsBtn }).first();
+    if (await moreBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
+      await moreBtn.scrollIntoViewIfNeeded().catch(() => {});
       await moreBtn.click().catch(() => {});
       await humanPause(settings, 0.7);
     }
 
-    const descField = await findFieldByLabel(page, RX.descriptionLabel, 'textarea, input');
-    if (descField) {
-      await fillReactField(descField, variant.description, settings);
-    }
+    await fillDescriptionField(page, variant.description, settings);
 
     if (variant.location) {
-      await fillAutocompleteField(page, page, RX.locationLabel, variant.location, settings).catch(() => false);
+      const locInput = await findFieldByLabel(page, RX.locationLabel, 'input');
+      if (locInput) {
+        const currentLoc = ((await locInput.inputValue().catch(() => '')) || '').trim();
+        if (!currentLoc || !currentLoc.toLowerCase().includes(variant.location.toLowerCase())) {
+          await fillAutocompleteField(page, page, RX.locationLabel, variant.location, settings).catch(() => false);
+        }
+      }
     }
 
     // Meetup checkboxes & Hide from friends
@@ -125,16 +131,28 @@ export async function postToMarketplace(
         : 'Menuju langkah konfirmasi akhir...',
     });
 
-    for (let stepTry = 0; stepTry < 2; stepTry++) {
-      const nextBtn = page.getByRole('button', { name: RX.nextBtn }).first();
-      if (await nextBtn.isVisible({ timeout: 2800 }).catch(() => false)) {
-        const disabled = await nextBtn.getAttribute('aria-disabled').catch(() => null);
-        if (disabled === 'true') break;
-        await nextBtn.click();
-        await humanPause(settings, 1.4);
-      } else {
+    for (let stepTry = 0; stepTry < 3; stepTry++) {
+      const readyPub = await findVisibleButton(page, RX.publishMarketplaceBtn);
+      if (readyPub && (await readyPub.getAttribute('aria-disabled').catch(() => null)) !== 'true') {
         break;
       }
+
+      const nextBtn = await findVisibleButton(page, RX.nextBtn);
+      if (!nextBtn) break;
+
+      for (let w = 0; w < 12; w++) {
+        const disabled = await nextBtn.getAttribute('aria-disabled').catch(() => null);
+        if (disabled !== 'true') break;
+        await sleep(500);
+      }
+
+      if ((await nextBtn.getAttribute('aria-disabled').catch(() => null)) === 'true') {
+        throw new Error('Tombol Berikutnya Marketplace masih terkunci (cek Kategori/Lokasi).');
+      }
+
+      await nextBtn.scrollIntoViewIfNeeded().catch(() => {});
+      await nextBtn.click();
+      await humanPause(settings, 1.4);
     }
 
     // 4. Cross-post group selection ("Tawarkan di lebih banyak tempat")
@@ -218,9 +236,21 @@ export async function postToMarketplace(
       label: 'Menekan tombol Terbitkan & memverifikasi...',
     });
 
-    const publishBtn = page.getByRole('button', { name: RX.publishMarketplaceBtn }).first();
-    await publishBtn.waitFor({ state: 'visible', timeout: 10000 });
+    let publishBtn = null;
+    const pubStart = Date.now();
+    while (Date.now() - pubStart < 10000) {
+      const cand = await findVisibleButton(page, RX.publishMarketplaceBtn);
+      if (cand && (await cand.getAttribute('aria-disabled').catch(() => null)) !== 'true') {
+        publishBtn = cand;
+        break;
+      }
+      await sleep(450);
+    }
+    if (!publishBtn) {
+      throw new Error('Tombol Terbitkan Marketplace tidak muncul atau masih terkunci.');
+    }
     await humanPause(settings, 0.8);
+    await publishBtn.scrollIntoViewIfNeeded().catch(() => {});
     await publishBtn.click();
 
     await waitForMarketplaceRedirect(page, 22000);

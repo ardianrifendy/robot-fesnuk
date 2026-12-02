@@ -12,25 +12,25 @@ export const CONDITION_PATTERNS = {
 
 export const RX = {
   writePostBtn: /Tulis sesuatu|Write something|Buat postingan publik|Create a public post|Apa yang Anda pikirkan/i,
-  discussionTab: /^Diskusi$|^Bahas$|^Discussion$|^Discuss$/i,
+  discussionTab: /Diskusi|Bahas|Discussion|Discuss/i,
   sellSomethingBtn: /Jual Sesuatu|Sell Something|Buat tawaran|Create listing/i,
   listingTypeHeading: /Pilih jenis tawaran|Choose listing type/i,
   itemForSaleCard: /Barang dijual|Item for sale|Satu barang|Single item/i,
-  titleLabel: /^(Judul|Title)$|Apa yang Anda jual|What are you selling|Nama barang/i,
-  priceLabel: /^(Harga|Price)$|Masukkan harga/i,
-  categoryLabel: /^(Kategori|Category)$/i,
-  conditionLabel: /^(Kondisi|Condition)$/i,
-  descriptionLabel: /^(Keterangan|Deskripsi|Description)$|Tambahkan keterangan|Tulis keterangan/i,
-  locationLabel: /^(Lokasi|Location)$/i,
+  titleLabel: /^[\s\u00a0]*(Judul|Title)[\s\u00a0]*$|Apa yang Anda jual|What are you selling|Nama barang/i,
+  priceLabel: /^[\s\u00a0]*(Harga|Price)[\s\u00a0]*$|Masukkan harga/i,
+  categoryLabel: /^[\s\u00a0]*(Kategori|Category)[\s\u00a0]*$/i,
+  conditionLabel: /^[\s\u00a0]*(Kondisi|Condition)[\s\u00a0]*$/i,
+  descriptionLabel: /^[\s\u00a0]*(Keterangan|Deskripsi|Description)[\s\u00a0]*$|Tambahkan keterangan|Tulis keterangan/i,
+  locationLabel: /^[\s\u00a0]*(Lokasi|Location)[\s\u00a0]*$/i,
   moreDetailsBtn: /Detail selengkapnya|More details|Tambahkan detail|Opsi tambahan/i,
   hideFromFriendsLabel: /Sembunyikan dari teman|Hide from friends/i,
   meetupPublicLabel: /Pertemuan di tempat umum|Public meetup/i,
   meetupPickupLabel: /Pengambilan di rumah|Door pickup/i,
   meetupDropoffLabel: /Pengantaran ke rumah|Door dropoff/i,
-  nextBtn: /^Berikutnya$|^Next$/i,
-  publishMarketplaceBtn: /^Terbitkan$|^Publikasikan$|^Publish$|^Posting$|^Post$|^Kirim$/i,
-  postGroupBtn: /^Posting$|^Post$|^Kirim$|^Terbitkan$/i,
-  joinGroupOnlyBtn: /^Gabung ke grup$|^Join group$|^Minta bergabung$/i,
+  nextBtn: /^[\s\u00a0]*(Berikutnya|Next)[\s\u00a0]*$/i,
+  publishMarketplaceBtn: /^[\s\u00a0]*(Terbitkan|Publikasikan|Publish|Posting|Post|Kirim)[\s\u00a0]*$/i,
+  postGroupBtn: /^[\s\u00a0]*(Posting|Post|Kirim|Terbitkan)[\s\u00a0]*$/i,
+  joinGroupOnlyBtn: /^[\s\u00a0]*(Gabung ke grup|Join group|Minta bergabung)[\s\u00a0]*$/i,
 };
 
 /**
@@ -160,6 +160,157 @@ export async function fillReactField(locator, value, settings) {
   await locator.fill(String(value));
   await humanPause(settings, 0.45);
   return true;
+}
+
+/**
+ * Map user/synonym category names or product titles to Facebook Marketplace Indonesia's exact official categories
+ * (verified directly against `/marketplace/create/item` live DOM).
+ */
+export function resolveOfficialFbCategoryCandidates(rawCategory = '', productTitle = '') {
+  const cat = String(rawCategory || '').trim();
+  const combined = `${cat} ${productTitle || ''}`.toLowerCase();
+  const candidates = [];
+
+  if (cat) candidates.push(cat);
+
+  if (/handphone|telepon|smartphone|\bhp\b|iphone|samsung|xiaomi|redmi|poco|oppo|vivo|realme|infinix|pixel/i.test(combined)) {
+    if (/handphone|telepon/i.test(cat) || (!cat && /iphone|samsung|xiaomi|oppo|vivo/i.test(combined))) {
+      candidates.unshift('Telepon seluler', 'Cell Phones', 'Mobile Phones');
+    } else {
+      candidates.push('Telepon seluler', 'Cell Phones');
+    }
+  }
+  if (/elektronik|komputer|laptop|macbook|ipad|tablet|kamera|monitor|tv|audio|headset|speaker|vga|gpu/i.test(combined)) {
+    candidates.push('Elektronik & komputer', 'Electronics & computers');
+  }
+  if (/game|playstation|\bps4\b|\bps5\b|nintendo|switch|xbox|konsol/i.test(combined)) {
+    candidates.push('Video Game', 'Video Games');
+  }
+  if (/otomotif|suku cadang|sparepart|velg|ban|helm|knalpot|motor/i.test(combined)) {
+    candidates.push('Komponen otomotif', 'Auto parts');
+  }
+  if (/mebel|furnitur|kursi|meja|lemari|sofa|kasur/i.test(combined)) {
+    candidates.push('Mebel', 'Furniture');
+  }
+  if (/rumah tangga|dapur|kulkas|mesin cuci|ac|kipas|blender/i.test(combined)) {
+    candidates.push('Peralatan rumah tangga', 'Household', 'Peralatan', 'Appliances');
+  }
+  if (/wanita|gamis|hijab|dress|rok/i.test(combined)) {
+    candidates.push('Pakaian & Sepatu Wanita', "Women's clothing & shoes");
+  }
+  if (/pria|kemeja|jaket|celana|kaos|sepatu|sneakers/i.test(combined)) {
+    candidates.push('Pakaian & Sepatu Pria', "Men's clothing & shoes");
+  }
+  if (/tas|koper|ransel|dompet/i.test(combined)) {
+    candidates.push('Tas & Koper', 'Bags & luggage');
+  }
+  if (/jam tangan|perhiasan|cincin|kalung|gelang|aksesori/i.test(combined)) {
+    candidates.push('Perhiasan & Aksesori', 'Jewelry & accessories');
+  }
+  if (/kesehatan|kecantikan|skincare|parfum|kosmetik/i.test(combined)) {
+    candidates.push('Kesehatan & Kecantikan', 'Health & beauty');
+  }
+  if (/bayi|anak|stroller/i.test(combined)) {
+    candidates.push('Bayi & Anak-Anak', 'Baby & kids');
+  }
+  if (/mainan|lego|action figure|diecast/i.test(combined)) {
+    candidates.push('Mainan & Game', 'Toys & games');
+  }
+  if (/olahraga|outdoor|tenda|gym|raket|futsal/i.test(combined)) {
+    candidates.push('Olahraga & Outdoor', 'Sports & outdoors');
+  }
+  if (/sepeda/i.test(combined)) {
+    candidates.push('Sepeda', 'Bicycles');
+  }
+  if (/musik|gitar|piano|drum/i.test(combined)) {
+    candidates.push('Alat Musik', 'Musical instruments');
+  }
+  if (/hobi|antik|koleksi/i.test(combined)) {
+    candidates.push('Barang Antik & Koleksi', 'Antiques & collectibles');
+  }
+
+  candidates.push('Elektronik & komputer', 'Lain-lain', 'Miscellaneous');
+  return [...new Set(candidates.filter(Boolean))];
+}
+
+/**
+ * Reliably open Facebook Marketplace's `<label role="combobox">Kategori\u00a0</label>`
+ * (bypassing Facebook's transparent overlay div via real mouse coordinates) and click the matching
+ * `[role="dialog"] [role="button"]` category option.
+ */
+export async function selectMarketplaceCategory(page, rawCategory, productTitle, settings) {
+  const candidates = resolveOfficialFbCategoryCandidates(rawCategory, productTitle);
+
+  // 1. Scroll Kategori combobox into view and click its center coordinates
+  const box = await page.evaluate(() => {
+    const clean = (s) => String(s || '').replace(/[\s\u00a0]+/g, ' ').trim();
+    const combos = Array.from(document.querySelectorAll('label[role="combobox"], [role="combobox"], label'));
+    const target = combos.find(
+      (el) => /^(Kategori|Category)\b/i.test(clean(el.innerText)) && el.getBoundingClientRect().width > 80
+    );
+    if (!target) return null;
+    target.scrollIntoView({ block: 'center' });
+    return true;
+  });
+
+  if (!box) return false;
+  await sleep(250);
+
+  const rect = await page.evaluate(() => {
+    const clean = (s) => String(s || '').replace(/[\s\u00a0]+/g, ' ').trim();
+    const combos = Array.from(document.querySelectorAll('label[role="combobox"], [role="combobox"], label'));
+    const target = combos.find(
+      (el) => /^(Kategori|Category)\b/i.test(clean(el.innerText)) && el.getBoundingClientRect().width > 80
+    );
+    if (!target) return null;
+    const r = target.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+
+  if (!rect) return false;
+  await page.mouse.click(rect.x + rect.w / 2, rect.y + rect.h / 2);
+  await sleep(randomBetween(900, 1400));
+
+  // 2. Find the best matching category button inside the opened Category popup dialog, scroll it into view, and click!
+  const clickedCategory = await page.evaluate((candList) => {
+    const clean = (s) => String(s || '').replace(/[\s\u00a0]+/g, ' ').trim();
+    const dialogButtons = Array.from(
+      document.querySelectorAll('[role="dialog"] [role="button"], [role="option"], [role="menuitemradio"]')
+    ).filter((el) => {
+      const r = el.getBoundingClientRect();
+      const txt = clean(el.innerText);
+      return r.width > 120 && txt.length > 0 && !/^(Tutup|Close|Kembali|Back)$/i.test(txt);
+    });
+
+    if (dialogButtons.length === 0) return null;
+
+    for (const cand of candList) {
+      const needle = cand.toLowerCase().trim();
+      const match = dialogButtons.find((btn) => {
+        const label = clean(btn.innerText)
+          .replace(/Tersedia pengiriman/gi, '')
+          .trim()
+          .toLowerCase();
+        return label === needle || label.startsWith(needle) || label.includes(needle);
+      });
+      if (match) {
+        match.scrollIntoView({ block: 'center' });
+        match.click();
+        return clean(match.innerText);
+      }
+    }
+
+    // Fallback to first valid category item so Kategori never stays blank
+    dialogButtons[0].scrollIntoView({ block: 'center' });
+    dialogButtons[0].click();
+    return clean(dialogButtons[0].innerText);
+  }, candidates);
+
+  if (clickedCategory) {
+    await humanPause(settings, 0.5);
+    return true;
+  }
+  return false;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   findVisibleButton,
   humanPause,
   selectCondition,
+  selectMarketplaceCategory,
   sleep,
 } from './selectors.js';
 
@@ -456,18 +457,12 @@ async function executeBuySellGroupPost(
 
   // 3. Category ("Kategori") if required/present in this group's Buy-Sell form
   const hasCategoryField = await formDialog
-    .getByText(RX.categoryLabel)
+    .getByText(/Kategori|Category/i)
     .first()
-    .isVisible({ timeout: 1000 })
+    .isVisible({ timeout: 900 })
     .catch(() => false);
   if (hasCategoryField) {
-    await fillAutocompleteField(
-      page,
-      formDialog,
-      RX.categoryLabel,
-      variant.category || 'Elektronik',
-      settings
-    ).catch(() => false);
+    await selectMarketplaceCategory(page, variant.category, variant.title, settings).catch(() => false);
   }
 
   // 4. Condition ("Kondisi")
